@@ -47,3 +47,13 @@ Or double-click **`Start_Web.bat`** to start the server and open **http://127.0.
 - `GET /api/replay` — Saved trace (`workspace/replay_trace.json`)
 - `GET /api/preview` — Generated `index.html` preview
 - `GET /api/export` — Download `forgemind_bundle.zip`
+- `GET /health` — Cloud health check (`{"ok": true}`)
+- `GET /manifest.json`, `/sw.js`, `/icon.svg`, `/icon-192.png`, `/icon-512.png` — PWA assets
+
+## Deploy Online & Android App (PWA / APK)
+
+1. Push/connect this repo on **Render** (`render.yaml` included) or **Railway** (uses `Dockerfile`).
+2. Add your `GEMINI_API_KEY` environment variable in the host dashboard. (`FORGEMIND_PUBLIC_MODE=true` automatically disables `POST /api/config/key` so visitors cannot overwrite your key.)
+3. **Install on Android directly:** Open your deployed `https://...` URL in Chrome → **⋮ → Install app / Add to Home screen**.
+4. **Generate a real `.apk` (no Android Studio needed):** Paste your deployed `https://...` URL into [PWABuilder](https://www.pwabuilder.com) → **Package for Stores → Android** and download the `.apk`.
+

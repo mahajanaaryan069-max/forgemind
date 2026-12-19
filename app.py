@@ -6,6 +6,7 @@ import asyncio
 import copy
 import io
 import json
+import os
 import re
 import threading
 import time
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
@@ -31,10 +32,12 @@ from state import ForgeState, create_initial_state
 
 BASE_DIR = Path(__file__).resolve().parent
 ENV_PATH = BASE_DIR / ".env"
-STATIC_INDEX = BASE_DIR / "static" / "index.html"
+STATIC_DIR = BASE_DIR / "static"
+STATIC_INDEX = STATIC_DIR / "index.html"
 WORKSPACE_DIR = BASE_DIR / "workspace"
 RUNS_DIR = WORKSPACE_DIR / "runs"
 REPLAY_TRACE_PATH = WORKSPACE_DIR / "replay_trace.json"
+PUBLIC_MODE = os.getenv("FORGEMIND_PUBLIC_MODE", "").strip().lower() in ("1", "true", "yes")
 
 app = FastAPI(title="ForgeMind: Autonomous AI Software Company", version="0.1.0")
 
@@ -65,7 +68,12 @@ def _enforce_rate_limit(request: Request) -> None:
 
 
 def _require_localhost(request: Request) -> None:
-    """Restrict sensitive local configuration routes to loopback clients."""
+    """Restrict sensitive local configuration routes to loopback clients in non-public mode."""
+    if PUBLIC_MODE:
+        raise HTTPException(
+            status_code=403,
+            detail="Updating GEMINI_API_KEY via HTTP is disabled when FORGEMIND_PUBLIC_MODE=true.",
+        )
     host = (request.client.host if request.client else "").strip().lower()
     if host not in ("127.0.0.1", "::1", "localhost"):
         raise HTTPException(
@@ -261,6 +269,37 @@ def serve_index() -> HTMLResponse:
     if not STATIC_INDEX.exists():
         return HTMLResponse("<h1>static/index.html not found</h1>", status_code=404)
     return HTMLResponse(STATIC_INDEX.read_text(encoding="utf-8"))
+
+
+@app.get("/health")
+def health() -> dict[str, bool]:
+    """Health check endpoint for Render / Railway / Fly.io."""
+    return {"ok": True}
+
+
+@app.get("/manifest.json")
+def pwa_manifest() -> FileResponse:
+    return FileResponse(STATIC_DIR / "manifest.json", media_type="application/manifest+json")
+
+
+@app.get("/icon.svg")
+def pwa_icon_svg() -> FileResponse:
+    return FileResponse(STATIC_DIR / "icon.svg", media_type="image/svg+xml")
+
+
+@app.get("/icon-192.png")
+def pwa_icon_192() -> FileResponse:
+    return FileResponse(STATIC_DIR / "icon-192.png", media_type="image/png")
+
+
+@app.get("/icon-512.png")
+def pwa_icon_512() -> FileResponse:
+    return FileResponse(STATIC_DIR / "icon-512.png", media_type="image/png")
+
+
+@app.get("/sw.js")
+def pwa_service_worker() -> FileResponse:
+    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
 
 
 @app.get("/favicon.ico")
