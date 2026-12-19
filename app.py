@@ -42,6 +42,7 @@ WORKSPACE_DIR = (
 )
 RUNS_DIR = WORKSPACE_DIR / "runs"
 REPLAY_TRACE_PATH = WORKSPACE_DIR / "replay_trace.json"
+ACTIVE_STATE_PATH = WORKSPACE_DIR / "active_state.json"
 PUBLIC_MODE = bool(os.getenv("VERCEL")) or os.getenv("FORGEMIND_PUBLIC_MODE", "").strip().lower() in (
     "1",
     "true",
@@ -131,12 +132,41 @@ def _is_killed() -> bool:
 
 
 def _sync_state(state: ForgeState) -> None:
-    """Thread-safely copy working state into _active_state for live UI polling."""
+    """Thread-safely copy working state into _active_state and persist to /tmp on Vercel."""
     global _active_state
     with _lock:
         if _kill_event.is_set():
             state["status"] = "halted"
         _active_state = copy.deepcopy(state)
+        demo_flag = _active_demo_mode
+        snap = copy.deepcopy(_active_state)
+    if PUBLIC_MODE:
+        try:
+            _atomic_write_text(
+                ACTIVE_STATE_PATH,
+                json.dumps({"demo_mode": demo_flag, "state": snap}),
+            )
+        except OSError:
+            pass
+
+
+def _hydrate_active_state_if_idle() -> None:
+    """Restore persisted active state from /tmp on serverless warm/cold transitions."""
+    global _active_state, _active_demo_mode
+    if not PUBLIC_MODE or not ACTIVE_STATE_PATH.exists():
+        return
+    with _lock:
+        if _active_state.get("status") != "idle" or _active_state.get("prd_md"):
+            return
+    try:
+        data = json.loads(ACTIVE_STATE_PATH.read_text(encoding="utf-8"))
+        saved_state = data.get("state")
+        if isinstance(saved_state, dict) and saved_state.get("goal"):
+            with _lock:
+                _active_state = saved_state  # type: ignore[assignment]
+                _active_demo_mode = bool(data.get("demo_mode", False))
+    except (OSError, json.JSONDecodeError):
+        pass
 
 
 def _snapshot_state(label: str, state: ForgeState) -> None:
@@ -322,9 +352,9 @@ def api_config_status() -> dict[str, Any]:
     """Report whether GEMINI_API_KEY is configured without exposing the secret."""
     try:
         key = _get_api_key()
-        return {"configured": True, "length": len(key)}
+        return {"configured": True, "length": len(key), "public_mode": PUBLIC_MODE}
     except RuntimeError:
-        return {"configured": False, "length": 0}
+        return {"configured": False, "length": 0, "public_mode": PUBLIC_MODE}
 
 
 @app.post("/api/config/key")
@@ -422,6 +452,7 @@ def api_plan_update(req: PlanUpdateRequest) -> dict[str, Any]:
 @app.get("/api/state")
 def get_state() -> dict[str, Any]:
     """Return the current active ForgeState (used for live UI polling)."""
+    _hydrate_active_state_if_idle()
     with _lock:
         return copy.deepcopy(_active_state)
 
@@ -484,6 +515,7 @@ def api_plan(req: PlanRequest, request: Request) -> dict[str, Any]:
 def api_build(request: Request, req: BuildRequest | None = None) -> dict[str, Any]:
     """Run Developers -> QA (bounded <= 3 retries) and persist replay_trace.json."""
     _enforce_rate_limit(request)
+    _hydrate_active_state_if_idle()
     global _job_running
     inject_bug = bool(req.inject_qa_bug) if req else False
     with _lock:
@@ -640,6 +672,7 @@ def api_get_run(run_id: str) -> JSONResponse:
 @app.get("/api/preview", response_class=HTMLResponse)
 def api_preview() -> HTMLResponse:
     """Serve the generated index.html or a clean placeholder page."""
+    _hydrate_active_state_if_idle()
     with _lock:
         html = _active_state.get("files", {}).get("index.html", "")
         status = _active_state.get("status", "idle")
@@ -711,6 +744,7 @@ def api_preview() -> HTMLResponse:
 @app.get("/api/export")
 def api_export() -> Response:
     """Package PRD.md, OpenAPI.json, generated files, README.md, and requirements.txt."""
+    _hydrate_active_state_if_idle()
     with _lock:
         goal = _active_state.get("goal", "")
         prd_md = _active_state.get("prd_md", "")

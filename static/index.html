@@ -58,7 +58,10 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 16px;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 14px;
+    min-height: 46px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
   }
@@ -71,9 +74,25 @@
   .topbar-right {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     font-family: var(--mono);
     font-size: 11px;
+  }
+  .topbar-link {
+    padding: 3px 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .topbar-link:hover {
+    background: var(--surface-alt);
+    color: var(--text);
   }
 
   .badge {
@@ -635,10 +654,13 @@
   }
 
   @media (max-width: 1100px) {
-    .app-shell { height: auto; overflow: auto; }
+    .app-shell { grid-template-rows: auto 1fr; height: auto; overflow: auto; }
+    .brand-sub { display: none; }
     .grid { grid-template-columns: 1fr; height: auto; overflow: visible; }
     .zone { border-right: none; border-bottom: 1px solid var(--border); min-height: 360px; }
     .preview-wrap { min-height: 440px; }
+    .scorecard { grid-template-columns: repeat(2, 1fr); }
+    .score-cell { border-bottom: 1px solid var(--border-light); }
   }
 </style>
 </head>
@@ -651,6 +673,7 @@
       <div class="brand-sub">// Autonomous AI Software Company</div>
     </div>
     <div class="topbar-right">
+      <a href="https://github.com/mahajanaaryan069-max/forgemind" target="_blank" rel="noopener" class="topbar-link">GitHub</a>
       <span id="elapsedBadge" class="badge" style="display:none;">0.0s</span>
       <span id="sseBadge" class="badge">SSE: INIT</span>
       <span id="keyBadge" class="badge status-awaiting_approval">KEY: CHECKING</span>
@@ -685,6 +708,7 @@
 
         <div class="btn-stack">
           <button id="planBtn" class="btn-primary">Generate Plan (CEO/CTO)</button>
+          <button id="demoPlanBtn" type="button">Try Instant Demo (No Key)</button>
           <button id="buildBtn" class="btn-approve" disabled>Approve &amp; Build</button>
           <button id="killBtn" class="btn-kill">Kill-Switch</button>
         </div>
@@ -866,6 +890,7 @@
     activeTab: "prd",
     selectedFile: "",
     demoMode: false,
+    publicMode: false,
     replayMode: false,
     replaySteps: [],
     replayIndex: 0,
@@ -897,6 +922,7 @@
     ceilingInput: document.getElementById("ceilingInput"),
     injectBugChk: document.getElementById("injectBugChk"),
     planBtn: document.getElementById("planBtn"),
+    demoPlanBtn: document.getElementById("demoPlanBtn"),
     buildBtn: document.getElementById("buildBtn"),
     killBtn: document.getElementById("killBtn"),
     dotCeo: document.getElementById("dotCeo"),
@@ -1326,6 +1352,7 @@
     if (busy && !stateUI.replayMode) startElapsedTimer();
     else stopElapsedTimer();
     els.planBtn.disabled = stateUI.replayMode || busy;
+    els.demoPlanBtn.disabled = stateUI.replayMode || busy;
     els.buildBtn.disabled = stateUI.replayMode || st !== "awaiting_approval";
     els.killBtn.disabled = stateUI.replayMode;
 
@@ -1531,12 +1558,18 @@
       const res = await fetch("/api/config/status");
       if (!res.ok) return false;
       const data = await res.json();
+      stateUI.publicMode = Boolean(data.public_mode);
+      if (stateUI.publicMode) {
+        els.openKeyBtn.style.display = "none";
+      } else {
+        els.openKeyBtn.style.display = "";
+      }
       if (data.configured) {
-        els.keyBadge.textContent = `KEY: SET (${data.length})`;
+        els.keyBadge.textContent = stateUI.publicMode ? "KEY: HOSTED" : `KEY: SET (${data.length})`;
         els.keyBadge.className = "badge status-done";
         return true;
       }
-      els.keyBadge.textContent = "KEY: MISSING";
+      els.keyBadge.textContent = stateUI.publicMode ? "DEMO READY" : "KEY: MISSING";
       els.keyBadge.className = "badge status-awaiting_approval";
       return false;
     } catch (_) { return false; }
@@ -1582,8 +1615,13 @@
     if (!forceDemo) {
       const hasKey = await refreshKeyStatus();
       if (!hasKey) {
-        openKeyModal("No Gemini key found yet. Paste one below, or click 'Run Demo Mode (No Key)'.");
-        return;
+        if (stateUI.publicMode) {
+          showToast("Live Gemini key not set on Vercel yet — running Demo Mode instead.", "warn");
+          forceDemo = true;
+        } else {
+          openKeyModal("No Gemini key found yet. Paste one below, or click 'Run Demo Mode (No Key)'.");
+          return;
+        }
       }
     }
     stateUI.demoMode = Boolean(forceDemo);
@@ -1747,6 +1785,7 @@
     }
   });
   els.planBtn.addEventListener("click", () => handlePlan(false));
+  els.demoPlanBtn.addEventListener("click", () => handlePlan(true));
   els.buildBtn.addEventListener("click", handleBuild);
   els.killBtn.addEventListener("click", handleKill);
   els.refreshPreviewBtn.addEventListener("click", () => { if (!stateUI.replayMode) reloadLivePreview(); });
