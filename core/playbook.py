@@ -9,7 +9,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-PLAYBOOK_PATH = Path(__file__).resolve().parent.parent / "workspace" / "playbook.json"
+WORKSPACE_DIR = (
+    Path(tempfile.gettempdir()) / "forgemind_workspace"
+    if os.getenv("VERCEL")
+    else Path(__file__).resolve().parent.parent / "workspace"
+)
+PLAYBOOK_PATH = WORKSPACE_DIR / "playbook.json"
 
 
 def _atomic_write_text(path: Path, content: str) -> None:

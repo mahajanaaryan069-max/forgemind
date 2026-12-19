@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import tempfile
 import threading
 import time
 import zipfile
@@ -34,10 +35,18 @@ BASE_DIR = Path(__file__).resolve().parent
 ENV_PATH = BASE_DIR / ".env"
 STATIC_DIR = BASE_DIR / "static"
 STATIC_INDEX = STATIC_DIR / "index.html"
-WORKSPACE_DIR = BASE_DIR / "workspace"
+WORKSPACE_DIR = (
+    Path(tempfile.gettempdir()) / "forgemind_workspace"
+    if os.getenv("VERCEL")
+    else BASE_DIR / "workspace"
+)
 RUNS_DIR = WORKSPACE_DIR / "runs"
 REPLAY_TRACE_PATH = WORKSPACE_DIR / "replay_trace.json"
-PUBLIC_MODE = os.getenv("FORGEMIND_PUBLIC_MODE", "").strip().lower() in ("1", "true", "yes")
+PUBLIC_MODE = bool(os.getenv("VERCEL")) or os.getenv("FORGEMIND_PUBLIC_MODE", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
 app = FastAPI(title="ForgeMind: Autonomous AI Software Company", version="0.1.0")
 
@@ -362,8 +371,12 @@ async def api_stream(request: Request) -> StreamingResponse:
 
     async def event_gen():
         last_payload = ""
+        started = time.monotonic()
+        max_stream_s = 25.0 if os.getenv("VERCEL") else float("inf")
         while True:
             if await request.is_disconnected():
+                break
+            if time.monotonic() - started > max_stream_s:
                 break
             with _lock:
                 payload = json.dumps(_active_state)
