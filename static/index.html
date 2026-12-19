@@ -1,0 +1,1799 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ForgeMind — Autonomous AI Software Company</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-alt: #f1f5f9;
+    --border: #cbd5e1;
+    --border-light: #e2e8f0;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-dim: #64748b;
+    --blue: #1d4ed8;
+    --blue-bg: #eff6ff;
+    --blue-border: #93c5fd;
+    --amber: #b45309;
+    --amber-bg: #fffbeb;
+    --amber-border: #fcd34d;
+    --green: #047857;
+    --green-bg: #ecfdf5;
+    --green-border: #6ee7b7;
+    --red: #b91c1c;
+    --red-bg: #fef2f2;
+    --red-border: #fca5a5;
+    --sans: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+  }
+
+  .app-shell {
+    display: grid;
+    grid-template-rows: 46px 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* Top Bar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark { width: 12px; height: 12px; background: var(--text); border: 2px solid var(--blue); }
+  .brand-title { font-weight: 700; font-size: 14px; letter-spacing: 0.02em; }
+  .brand-sub { color: var(--text-dim); font-size: 12px; font-family: var(--mono); }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  .badge {
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+  }
+
+  .badge.status-planning,
+  .badge.status-building,
+  .badge.status-verifying,
+  .badge.mode-live {
+    background: var(--blue-bg);
+    border-color: var(--blue-border);
+    color: var(--blue);
+  }
+
+  .badge.status-awaiting_approval,
+  .badge.mode-replay {
+    background: var(--amber-bg);
+    border-color: var(--amber-border);
+    color: var(--amber);
+  }
+
+  .badge.status-done {
+    background: var(--green-bg);
+    border-color: var(--green-border);
+    color: var(--green);
+  }
+
+  .badge.status-halted,
+  .badge.status-error {
+    background: var(--red-bg);
+    border-color: var(--red-border);
+    color: var(--red);
+  }
+
+  /* Modal */
+  .key-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.35);
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+  }
+  .key-modal-backdrop.visible { display: flex; }
+  .key-modal {
+    width: 440px;
+    max-width: 92vw;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 16px;
+  }
+  .key-modal h3 {
+    margin: 0 0 6px 0;
+    font-size: 13px;
+    font-family: var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .key-modal p {
+    margin: 0 0 12px 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-muted);
+  }
+  .key-modal input[type="password"] {
+    width: 100%;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 8px;
+    margin-bottom: 10px;
+    border-radius: 0;
+    outline: none;
+  }
+  .key-modal-msg {
+    font-family: var(--mono);
+    font-size: 11px;
+    margin-bottom: 10px;
+    color: var(--red);
+    min-height: 14px;
+  }
+
+  .toast-wrap {
+    position: fixed;
+    right: 14px;
+    bottom: 14px;
+    z-index: 300;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .toast {
+    min-width: 220px;
+    max-width: 380px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.4;
+    pointer-events: auto;
+  }
+  .toast.ok { border-color: var(--green-border); background: var(--green-bg); color: var(--green); }
+  .toast.warn { border-color: var(--amber-border); background: var(--amber-bg); color: var(--amber); }
+  .toast.err { border-color: var(--red-border); background: var(--red-bg); color: var(--red); }
+
+  /* 3-Zone Grid */
+  .grid {
+    display: grid;
+    grid-template-columns: 300px minmax(380px, 1fr) 410px;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .zone {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-right: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .zone:last-child { border-right: none; }
+
+  .zone.expanded-overlay {
+    position: fixed;
+    inset: 46px 0 0 0;
+    z-index: 150;
+    border-right: none;
+    width: 100%;
+    height: calc(100vh - 46px);
+  }
+
+  .zone-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    background: var(--surface-alt);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    gap: 6px;
+  }
+
+  .zone-body { flex: 1; overflow-y: auto; padding: 12px; }
+
+  /* Zone 1 */
+  .field-label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+  }
+
+  textarea.input-box, input[type="number"] {
+    width: 100%;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 12.5px;
+    padding: 7px;
+    outline: none;
+    border-radius: 0;
+    margin-bottom: 9px;
+  }
+  textarea.input-box { resize: vertical; min-height: 70px; line-height: 1.4; }
+  input[type="number"] { font-family: var(--mono); }
+  textarea.input-box:focus, input[type="number"]:focus { border-color: var(--blue); }
+
+  .preset-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: -4px 0 9px 0;
+  }
+  .preset-btn {
+    padding: 2px 6px;
+    font-size: 9.5px;
+    color: var(--text-muted);
+    background: var(--bg);
+    border: 1px solid var(--border-light);
+  }
+  .preset-btn:hover:not(:disabled) {
+    color: var(--blue);
+    border-color: var(--blue-border);
+    background: var(--blue-bg);
+  }
+
+  .scorecard {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    flex-shrink: 0;
+  }
+  .score-cell {
+    padding: 6px 10px;
+    border-right: 1px solid var(--border-light);
+    font-family: var(--mono);
+  }
+  .score-cell:last-child { border-right: none; }
+  .score-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+  }
+  .score-val {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+    margin-top: 1px;
+  }
+  .score-val.ok { color: var(--green); }
+  .score-val.warn { color: var(--amber); }
+  .score-val.err { color: var(--red); }
+
+  .history-bar {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border-light);
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    flex-shrink: 0;
+  }
+  .history-bar select {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 3px 5px;
+    border-radius: 0;
+  }
+
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-muted);
+    margin: 2px 0 8px 0;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .btn-stack { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+  .btn-row { display: flex; gap: 5px; }
+
+  button {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 6px 9px;
+    cursor: pointer;
+    border-radius: 0;
+    text-align: center;
+    transition: background 0.1s ease, border-color 0.1s ease;
+  }
+  button:hover:not(:disabled) { background: var(--surface-alt); border-color: #94a3b8; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .btn-primary { background: var(--blue); border-color: var(--blue); color: #ffffff; }
+  .btn-primary:hover:not(:disabled) { background: #1e40af; border-color: #1e40af; }
+  .btn-approve { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber); }
+  .btn-approve:hover:not(:disabled) { background: #fef3c7; }
+  .btn-kill { background: var(--red-bg); border-color: var(--red-border); color: var(--red); }
+  .btn-kill:hover:not(:disabled) { background: #fee2e2; }
+  .btn-compact { padding: 3px 7px; font-size: 10.5px; }
+  .btn-active { background: var(--blue-bg); border-color: var(--blue-border); color: var(--blue); }
+
+  .section-box {
+    border: 1px solid var(--border-light);
+    background: var(--bg);
+    padding: 9px;
+    margin-bottom: 10px;
+  }
+  .section-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    margin-bottom: 7px;
+  }
+
+  .agent-list { display: flex; flex-direction: column; gap: 5px; }
+  .agent-row {
+    display: grid;
+    grid-template-columns: 9px 1fr auto;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 7px;
+    background: var(--surface);
+    border: 1px solid var(--border-light);
+  }
+  .dot { width: 8px; height: 8px; background: #cbd5e1; }
+  .dot.active { background: var(--blue); }
+  .dot.wait { background: var(--amber); }
+  .dot.done { background: var(--green); }
+  .dot.err { background: var(--red); }
+  .agent-name { font-size: 11.5px; font-weight: 600; }
+  .agent-model { font-family: var(--mono); font-size: 9.5px; color: var(--text-dim); }
+  .agent-state { font-family: var(--mono); font-size: 9.5px; text-transform: uppercase; color: var(--text-muted); }
+
+  .metric-row {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 11px;
+    margin-bottom: 4px;
+  }
+  .progress-track {
+    width: 100%;
+    height: 9px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    margin-bottom: 7px;
+  }
+  .progress-fill { height: 100%; width: 0%; background: var(--blue); transition: width 0.25s ease; }
+  .progress-fill.amber { background: var(--amber); }
+  .progress-fill.red { background: var(--red); }
+  .progress-fill.green { background: var(--green); }
+
+  /* Zone 2 */
+  .tab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    flex-shrink: 0;
+  }
+  .tab {
+    padding: 7px 10px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-dim);
+    border: none;
+    border-right: 1px solid var(--border-light);
+    background: transparent;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .tab:hover { background: var(--surface-alt); color: var(--text); }
+  .tab.active {
+    background: var(--surface);
+    color: var(--blue);
+    box-shadow: inset 0 -2px 0 var(--blue);
+  }
+
+  .error-banner {
+    display: none;
+    padding: 8px 12px;
+    background: var(--red-bg);
+    border-bottom: 1px solid var(--red-border);
+    color: var(--red);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    flex-shrink: 0;
+  }
+  .error-banner.visible { display: block; }
+
+  .viewer { flex: 1; overflow: auto; padding: 12px; background: var(--surface); }
+
+  .edit-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 8px;
+    margin-bottom: 8px;
+    background: var(--amber-bg);
+    border: 1px solid var(--amber-border);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--amber);
+  }
+
+  textarea.code-editor {
+    width: 100%;
+    height: calc(100% - 46px);
+    min-height: 320px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    padding: 10px;
+    resize: none;
+    border-radius: 0;
+    outline: none;
+  }
+  textarea.code-editor:focus { border-color: var(--blue); background: var(--surface); }
+
+  pre.code-view {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* SVG AST Graph */
+  .ast-graph-box {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    padding: 8px;
+    margin-bottom: 10px;
+  }
+  .ast-graph-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  .legend { display: flex; gap: 10px; font-size: 9.5px; }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .swatch { display: inline-block; width: 8px; height: 8px; border: 1px solid #94a3b8; }
+
+  .log-list { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); font-size: 11px; }
+  .log-line { padding: 5px 8px; border: 1px solid var(--border-light); background: var(--bg); white-space: pre-wrap; word-break: break-word; }
+  .log-line.summary { background: var(--surface-alt); border-color: var(--border); font-weight: 600; }
+  .log-line.keep { background: var(--blue-bg); border-left: 3px solid var(--blue); color: #1e3a8a; }
+  .log-line.prune { background: var(--surface); border-left: 3px solid #94a3b8; color: var(--text-dim); }
+  .log-line.qa { background: var(--amber-bg); border-left: 3px solid var(--amber); color: #78350f; }
+
+  .diff-card { border: 1px solid var(--border); margin-bottom: 10px; font-family: var(--mono); font-size: 11px; }
+  .diff-header { padding: 5px 8px; background: var(--amber-bg); border-bottom: 1px solid var(--amber-border); color: var(--amber); font-weight: 700; }
+  .diff-body { padding: 6px 0; overflow-x: auto; }
+  .diff-line { padding: 1px 8px; white-space: pre; }
+  .diff-line.add { background: var(--green-bg); color: var(--green); }
+  .diff-line.del { background: var(--red-bg); color: var(--red); }
+  .diff-line.hunk { background: var(--blue-bg); color: var(--blue); }
+
+  table.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 11px;
+    border: 1px solid var(--border);
+  }
+  table.data-table th, table.data-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-light);
+    text-align: left;
+  }
+  table.data-table th {
+    background: var(--surface-alt);
+    font-size: 10px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .playbook-card {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .playbook-time { font-size: 9.5px; color: var(--text-dim); margin-bottom: 4px; }
+  .playbook-err { color: var(--red); margin-bottom: 4px; white-space: pre-wrap; word-break: break-word; }
+  .playbook-fix { color: var(--green); white-space: pre-wrap; word-break: break-word; }
+
+  .file-strip { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border-light); }
+  .file-btn { font-size: 11px; padding: 4px 8px; }
+  .file-btn.active { background: var(--blue-bg); border-color: var(--blue-border); color: var(--blue); }
+
+  .empty-state {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text-dim);
+    padding: 14px;
+    border: 1px dashed var(--border);
+    background: var(--bg);
+  }
+
+  /* Zone 3 */
+  .zone3-actions { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+  .replay-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 6px 8px;
+    background: var(--amber-bg);
+    border-bottom: 1px solid var(--amber-border);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--amber);
+    flex-shrink: 0;
+  }
+  .replay-bar.visible { display: flex; }
+  .replay-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .preview-wrap {
+    flex: 1;
+    background: var(--surface-alt);
+    display: flex;
+    justify-content: center;
+    overflow: auto;
+    padding: 0;
+  }
+  .preview-wrap.mobile-mode { padding: 12px; }
+  iframe#previewFrame {
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: #ffffff;
+  }
+  .preview-wrap.mobile-mode iframe#previewFrame {
+    width: 375px;
+    max-width: 100%;
+    border: 1px solid var(--border);
+  }
+
+  @media (max-width: 1100px) {
+    .app-shell { height: auto; overflow: auto; }
+    .grid { grid-template-columns: 1fr; height: auto; overflow: visible; }
+    .zone { border-right: none; border-bottom: 1px solid var(--border); min-height: 360px; }
+    .preview-wrap { min-height: 440px; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark"></div>
+      <div class="brand-title">ForgeMind</div>
+      <div class="brand-sub">// Autonomous AI Software Company</div>
+    </div>
+    <div class="topbar-right">
+      <span id="elapsedBadge" class="badge" style="display:none;">0.0s</span>
+      <span id="sseBadge" class="badge">SSE: INIT</span>
+      <span id="keyBadge" class="badge status-awaiting_approval">KEY: CHECKING</span>
+      <button id="openKeyBtn" class="btn-compact">Set API Key</button>
+      <span id="modeBadge" class="badge mode-live">MODE: LIVE</span>
+      <span id="statusBadge" class="badge">STATUS: IDLE</span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- Zone 1 -->
+    <section class="zone">
+      <div class="zone-header">
+        <span>Zone 1 · Org &amp; Budget Gates</span>
+      </div>
+      <div class="zone-body">
+        <label class="field-label" for="goalInput">Product Goal</label>
+        <textarea id="goalInput" class="input-box" placeholder="Build a Student Attendance Tracker with present/absent toggles, live summary counts, and CSV export."></textarea>
+        <div class="preset-row">
+          <button type="button" class="preset-btn" data-goal="Build a Student Attendance Tracker with present/absent toggles, live summary counts, and CSV export.">Attendance</button>
+          <button type="button" class="preset-btn" data-goal="Build a Roommate Expense Splitter that logs shared bills, calculates balances per person, and exports CSV.">Expense Split</button>
+          <button type="button" class="preset-btn" data-goal="Build a Pomodoro Study Timer with session log, subject tags, focus count summary, and CSV export.">Study Timer</button>
+        </div>
+
+        <label class="field-label" for="ceilingInput">Token Ceiling</label>
+        <input id="ceilingInput" type="number" min="500" max="500000" step="500" value="25000" />
+
+        <label class="check-row" for="injectBugChk">
+          <input id="injectBugChk" type="checkbox" />
+          <span>Test QA Self-Heal (inject Bandit defect)</span>
+        </label>
+
+        <div class="btn-stack">
+          <button id="planBtn" class="btn-primary">Generate Plan (CEO/CTO)</button>
+          <button id="buildBtn" class="btn-approve" disabled>Approve &amp; Build</button>
+          <button id="killBtn" class="btn-kill">Kill-Switch</button>
+        </div>
+
+        <div class="section-box">
+          <div class="section-title">Agent Org Chart</div>
+          <div class="agent-list">
+            <div class="agent-row">
+              <div id="dotCeo" class="dot"></div>
+              <div>
+                <div class="agent-name">AI CEO</div>
+                <div class="agent-model">gemini-3.5-flash-lite</div>
+              </div>
+              <div id="stateCeo" class="agent-state">idle</div>
+            </div>
+            <div class="agent-row">
+              <div id="dotCto" class="dot"></div>
+              <div>
+                <div class="agent-name">AI CTO</div>
+                <div class="agent-model">gemini-3.5-flash-lite</div>
+              </div>
+              <div id="stateCto" class="agent-state">idle</div>
+            </div>
+            <div class="agent-row">
+              <div id="dotDev" class="dot"></div>
+              <div>
+                <div class="agent-name">AI Developers</div>
+                <div class="agent-model">gemini-3.5-flash-lite</div>
+              </div>
+              <div id="stateDev" class="agent-state">idle</div>
+            </div>
+            <div class="agent-row">
+              <div id="dotQa" class="dot"></div>
+              <div>
+                <div class="agent-name">Sandbox QA</div>
+                <div class="agent-model">gemini-3.5-flash-lite</div>
+              </div>
+              <div id="stateQa" class="agent-state">idle</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-box">
+          <div class="section-title">Token Budget &amp; Memory Gates</div>
+          <div class="metric-row">
+            <span>token_used / ceiling</span>
+            <span id="tokenMetric">0 / 25,000</span>
+          </div>
+          <div class="progress-track">
+            <div id="tokenBar" class="progress-fill"></div>
+          </div>
+
+          <div class="metric-row">
+            <span>tokens_saved_pct (AST)</span>
+            <span id="savedMetric">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="savedBar" class="progress-fill green"></div>
+          </div>
+
+          <div class="metric-row">
+            <span>QA retries</span>
+            <span id="retryMetric">0 / 3</span>
+          </div>
+          <div class="metric-row" style="margin-bottom:0;">
+            <span>Playbook memory hits</span>
+            <span id="hitsMetric">0</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Zone 2 -->
+    <section class="zone">
+      <div class="zone-header">
+        <span>Zone 2 · AST Graph, Diffs &amp; Memory</span>
+        <span id="fileCountLabel">0 files</span>
+      </div>
+      <div class="scorecard">
+        <div class="score-cell">
+          <div class="score-label">Files Built</div>
+          <div id="scFiles" class="score-val">0</div>
+        </div>
+        <div class="score-cell">
+          <div class="score-label">AST Saved</div>
+          <div id="scSaved" class="score-val">0%</div>
+        </div>
+        <div class="score-cell">
+          <div class="score-label">Security &amp; QA</div>
+          <div id="scSec" class="score-val">IDLE</div>
+        </div>
+        <div class="score-cell">
+          <div class="score-label">Time / Cost (est.)</div>
+          <div id="scCost" class="score-val">0.0s · $0.000</div>
+        </div>
+      </div>
+      <div class="tab-bar">
+        <button class="tab active" data-tab="prd">PRD.md</button>
+        <button class="tab" data-tab="openapi">OpenAPI.json</button>
+        <button class="tab" data-tab="ast">AST Graph</button>
+        <button class="tab" data-tab="diffs">QA Diffs</button>
+        <button class="tab" data-tab="metrics">Metrics</button>
+        <button class="tab" data-tab="playbook">Playbook</button>
+        <button class="tab" data-tab="files">Files</button>
+      </div>
+      <div id="errorBanner" class="error-banner"></div>
+      <div id="viewer" class="viewer">
+        <div class="empty-state">No artifacts yet. Enter a product goal and click "Generate Plan (CEO/CTO)".</div>
+      </div>
+    </section>
+
+    <!-- Zone 3 -->
+    <section id="zone3" class="zone">
+      <div class="zone-header">
+        <span>Zone 3 · Sandbox &amp; Export</span>
+        <div class="zone3-actions">
+          <button id="viewportBtn" class="btn-compact">Mobile</button>
+          <button id="expandBtn" class="btn-compact">Expand</button>
+          <button id="refreshPreviewBtn" class="btn-compact">Reload</button>
+          <button id="replayToggleBtn" class="btn-compact">Replay</button>
+          <button id="exportBtn" class="btn-compact btn-primary">ZIP</button>
+        </div>
+      </div>
+      <div id="historyBar" class="history-bar">
+        <span>RUNS:</span>
+        <select id="runsSelect"><option value="">No saved runs yet</option></select>
+        <button id="loadRunBtn" class="btn-compact" disabled>Load</button>
+      </div>
+      <div id="replayBar" class="replay-bar">
+        <button id="replayPrevBtn" class="btn-compact">Prev</button>
+        <button id="replayPlayBtn" class="btn-compact btn-approve">Play</button>
+        <span id="replayStepLabel" class="replay-label">Step 0 / 0</span>
+        <button id="replayNextBtn" class="btn-compact">Next</button>
+      </div>
+      <div id="previewWrap" class="preview-wrap">
+        <iframe id="previewFrame" src="/api/preview" sandbox="allow-scripts allow-downloads allow-forms allow-modals" title="ForgeMind Sandbox Preview"></iframe>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="keyModalBackdrop" class="key-modal-backdrop">
+  <div class="key-modal">
+    <h3>Configure GEMINI_API_KEY</h3>
+    <p>Get a free Google AI Studio key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:#1d4ed8;">aistudio.google.com/apikey</a> and paste it below (saved locally to <code>d:\SA3\.env</code>).</p>
+    <input id="apiKeyInput" type="password" placeholder="AIza..." autocomplete="off" />
+    <div id="apiKeyMsg" class="key-modal-msg"></div>
+    <div class="btn-row" style="justify-content:space-between; align-items:center;">
+      <button id="runDemoFromModalBtn" type="button" class="btn-approve">Run Demo Mode (No Key)</button>
+      <div class="btn-row">
+        <button id="cancelKeyBtn" type="button">Cancel</button>
+        <button id="saveKeyBtn" type="button" class="btn-primary">Save Key to .env</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toastWrap" class="toast-wrap"></div>
+
+<script>
+  const stateUI = {
+    liveState: {
+      goal: "",
+      prd_md: "",
+      openapi_schema: "",
+      files: {},
+      ast_logs: [],
+      diffs: [],
+      agent_metrics: [],
+      playbook_hits: 0,
+      token_used: 0,
+      token_ceiling: 25000,
+      tokens_saved_pct: 0,
+      retry_count: 0,
+      status: "idle",
+      approved: false,
+      error: ""
+    },
+    activeTab: "prd",
+    selectedFile: "",
+    demoMode: false,
+    replayMode: false,
+    replaySteps: [],
+    replayIndex: 0,
+    replayTimer: null,
+    playbookCache: [],
+    mobilePreview: false,
+    expandedPreview: false,
+    lastHtmlSig: "",
+    eventSource: null,
+    elapsedTimer: null,
+    elapsedStartMs: 0
+  };
+
+  const els = {
+    elapsedBadge: document.getElementById("elapsedBadge"),
+    toastWrap: document.getElementById("toastWrap"),
+    sseBadge: document.getElementById("sseBadge"),
+    keyBadge: document.getElementById("keyBadge"),
+    openKeyBtn: document.getElementById("openKeyBtn"),
+    keyModalBackdrop: document.getElementById("keyModalBackdrop"),
+    apiKeyInput: document.getElementById("apiKeyInput"),
+    apiKeyMsg: document.getElementById("apiKeyMsg"),
+    cancelKeyBtn: document.getElementById("cancelKeyBtn"),
+    saveKeyBtn: document.getElementById("saveKeyBtn"),
+    runDemoFromModalBtn: document.getElementById("runDemoFromModalBtn"),
+    modeBadge: document.getElementById("modeBadge"),
+    statusBadge: document.getElementById("statusBadge"),
+    goalInput: document.getElementById("goalInput"),
+    ceilingInput: document.getElementById("ceilingInput"),
+    injectBugChk: document.getElementById("injectBugChk"),
+    planBtn: document.getElementById("planBtn"),
+    buildBtn: document.getElementById("buildBtn"),
+    killBtn: document.getElementById("killBtn"),
+    dotCeo: document.getElementById("dotCeo"),
+    dotCto: document.getElementById("dotCto"),
+    dotDev: document.getElementById("dotDev"),
+    dotQa: document.getElementById("dotQa"),
+    stateCeo: document.getElementById("stateCeo"),
+    stateCto: document.getElementById("stateCto"),
+    stateDev: document.getElementById("stateDev"),
+    stateQa: document.getElementById("stateQa"),
+    tokenMetric: document.getElementById("tokenMetric"),
+    tokenBar: document.getElementById("tokenBar"),
+    savedMetric: document.getElementById("savedMetric"),
+    savedBar: document.getElementById("savedBar"),
+    retryMetric: document.getElementById("retryMetric"),
+    hitsMetric: document.getElementById("hitsMetric"),
+    scFiles: document.getElementById("scFiles"),
+    scSaved: document.getElementById("scSaved"),
+    scSec: document.getElementById("scSec"),
+    scCost: document.getElementById("scCost"),
+    runsSelect: document.getElementById("runsSelect"),
+    loadRunBtn: document.getElementById("loadRunBtn"),
+    fileCountLabel: document.getElementById("fileCountLabel"),
+    errorBanner: document.getElementById("errorBanner"),
+    viewer: document.getElementById("viewer"),
+    zone3: document.getElementById("zone3"),
+    previewWrap: document.getElementById("previewWrap"),
+    previewFrame: document.getElementById("previewFrame"),
+    viewportBtn: document.getElementById("viewportBtn"),
+    expandBtn: document.getElementById("expandBtn"),
+    refreshPreviewBtn: document.getElementById("refreshPreviewBtn"),
+    replayToggleBtn: document.getElementById("replayToggleBtn"),
+    exportBtn: document.getElementById("exportBtn"),
+    replayBar: document.getElementById("replayBar"),
+    replayPrevBtn: document.getElementById("replayPrevBtn"),
+    replayPlayBtn: document.getElementById("replayPlayBtn"),
+    replayNextBtn: document.getElementById("replayNextBtn"),
+    replayStepLabel: document.getElementById("replayStepLabel")
+  };
+
+  function currentViewState() {
+    if (stateUI.replayMode && stateUI.replaySteps.length > 0) {
+      return stateUI.replaySteps[stateUI.replayIndex].state || stateUI.liveState;
+    }
+    return stateUI.liveState;
+  }
+
+  function escapeHtml(text) {
+    return String(text || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function showToast(msg, kind = "info") {
+    const el = document.createElement("div");
+    el.className = "toast" + (kind === "ok" || kind === "warn" || kind === "err" ? " " + kind : "");
+    el.textContent = String(msg || "");
+    els.toastWrap.appendChild(el);
+    setTimeout(() => {
+      el.remove();
+    }, 3400);
+  }
+
+  function startElapsedTimer() {
+    if (stateUI.elapsedTimer) return;
+    stateUI.elapsedStartMs = performance.now();
+    els.elapsedBadge.style.display = "inline-block";
+    els.elapsedBadge.textContent = "0.0s";
+    stateUI.elapsedTimer = setInterval(() => {
+      const sec = (performance.now() - stateUI.elapsedStartMs) / 1000;
+      els.elapsedBadge.textContent = `${sec.toFixed(1)}s`;
+    }, 100);
+  }
+
+  function stopElapsedTimer() {
+    if (stateUI.elapsedTimer) {
+      clearInterval(stateUI.elapsedTimer);
+      stateUI.elapsedTimer = null;
+    }
+  }
+
+  function setRoleIndicator(dotEl, labelEl, mode, text) {
+    dotEl.className = "dot" + (mode ? " " + mode : "");
+    labelEl.textContent = text;
+  }
+
+  function updateOrgChart(s) {
+    const st = s.status || "idle";
+    const hasPrd = Boolean(s.prd_md);
+    const hasContract = Boolean(s.openapi_schema);
+    const hasFiles = Object.keys(s.files || {}).length > 0;
+
+    if (st === "halted") {
+      setRoleIndicator(els.dotCeo, els.stateCeo, hasPrd ? "done" : "err", hasPrd ? "done" : "halted");
+      setRoleIndicator(els.dotCto, els.stateCto, hasContract ? "done" : "err", hasContract ? "done" : "halted");
+      setRoleIndicator(els.dotDev, els.stateDev, hasFiles ? "done" : "err", hasFiles ? "partial" : "halted");
+      setRoleIndicator(els.dotQa, els.stateQa, "err", "halted");
+      return;
+    }
+
+    if (st === "error") {
+      if (!hasPrd) {
+        setRoleIndicator(els.dotCeo, els.stateCeo, "err", "failed");
+        setRoleIndicator(els.dotCto, els.stateCto, "", "idle");
+        setRoleIndicator(els.dotDev, els.stateDev, "", "idle");
+        setRoleIndicator(els.dotQa, els.stateQa, "", "idle");
+      } else if (!hasContract) {
+        setRoleIndicator(els.dotCeo, els.stateCeo, "done", "done");
+        setRoleIndicator(els.dotCto, els.stateCto, "err", "failed");
+        setRoleIndicator(els.dotDev, els.stateDev, "", "idle");
+        setRoleIndicator(els.dotQa, els.stateQa, "", "idle");
+      } else if (!hasFiles) {
+        setRoleIndicator(els.dotCeo, els.stateCeo, "done", "done");
+        setRoleIndicator(els.dotCto, els.stateCto, "done", "locked");
+        setRoleIndicator(els.dotDev, els.stateDev, "err", "failed");
+        setRoleIndicator(els.dotQa, els.stateQa, "", "idle");
+      } else {
+        setRoleIndicator(els.dotCeo, els.stateCeo, "done", "done");
+        setRoleIndicator(els.dotCto, els.stateCto, "done", "locked");
+        setRoleIndicator(els.dotDev, els.stateDev, "done", "done");
+        setRoleIndicator(els.dotQa, els.stateQa, "err", "failed");
+      }
+      return;
+    }
+
+    if (st === "planning" && !hasPrd) setRoleIndicator(els.dotCeo, els.stateCeo, "active", "working");
+    else if (hasPrd) setRoleIndicator(els.dotCeo, els.stateCeo, "done", "done");
+    else setRoleIndicator(els.dotCeo, els.stateCeo, "", "idle");
+
+    if (st === "planning" && hasPrd && !hasContract) setRoleIndicator(els.dotCto, els.stateCto, "active", "working");
+    else if (hasContract) setRoleIndicator(els.dotCto, els.stateCto, "done", "locked");
+    else setRoleIndicator(els.dotCto, els.stateCto, "", "idle");
+
+    if (st === "building") setRoleIndicator(els.dotDev, els.stateDev, "active", "coding");
+    else if (st === "awaiting_approval") setRoleIndicator(els.dotDev, els.stateDev, "wait", "gated");
+    else if (hasFiles && (st === "verifying" || st === "done")) setRoleIndicator(els.dotDev, els.stateDev, "done", "done");
+    else setRoleIndicator(els.dotDev, els.stateDev, "", "idle");
+
+    if (st === "verifying") setRoleIndicator(els.dotQa, els.stateQa, "active", "checking");
+    else if (st === "done") setRoleIndicator(els.dotQa, els.stateQa, "done", "passed");
+    else setRoleIndicator(els.dotQa, els.stateQa, "", "idle");
+  }
+
+  function buildAstSvg(s) {
+    const logs = s.ast_logs || [];
+    const files = Object.keys(s.files || {});
+    const defaultNodes = ["models.py", "schemas.py", "routes.py", "index.html", "test_smoke.py"];
+    const nodeNames = Array.from(new Set([...defaultNodes.filter((n) => files.includes(n) || logs.some((l) => l.includes(n))), ...files]));
+    if (!nodeNames.length) nodeNames.push("models.py", "schemas.py", "routes.py", "index.html");
+
+    // Parse last [AST] summary line to color kept vs pruned
+    const summaryLines = logs.filter((l) => l.startsWith("[AST]"));
+    const lastSummary = summaryLines[summaryLines.length - 1] || "";
+    const keptMatch = lastSummary.match(/kept=([^|]+)/);
+    const prunedMatch = lastSummary.match(/pruned=([^|]+)/);
+    const targetMatch = lastSummary.match(/target=([^|\s]+)/);
+
+    const targetName = targetMatch ? targetMatch[1].trim() : "";
+    const keptSet = new Set(keptMatch ? keptMatch[1].split(",").map((x) => x.trim()).filter((x) => x && x !== "none") : []);
+    const prunedSet = new Set(prunedMatch ? prunedMatch[1].split(",").map((x) => x.trim()).filter((x) => x && x !== "none") : []);
+
+    const coords = {
+      "models.py": [85, 65],
+      "schemas.py": [245, 65],
+      "routes.py": [405, 65],
+      "index.html": [405, 145],
+      "test_smoke.py": [85, 145]
+    };
+    const pos = {};
+    nodeNames.forEach((n, i) => {
+      pos[n] = coords[n] || [85 + (i % 3) * 160, 65 + Math.floor(i / 3) * 80];
+    });
+
+    const edges = [
+      ["models.py", "schemas.py"],
+      ["models.py", "routes.py"],
+      ["schemas.py", "routes.py"],
+      ["models.py", "test_smoke.py"],
+      ["routes.py", "index.html"]
+    ].filter(([a, b]) => pos[a] && pos[b]);
+
+    const edgeSvg = edges.map(([a, b]) => {
+      const [x1, y1] = pos[a];
+      const [x2, y2] = pos[b];
+      const isActive = (b === targetName && keptSet.has(a)) || (a === targetName && keptSet.has(b));
+      const stroke = isActive ? "#1d4ed8" : "#cbd5e1";
+      const dash = isActive ? "" : 'stroke-dasharray="4 3"';
+      const sw = isActive ? "2" : "1.2";
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${sw}" ${dash} />`;
+    }).join("");
+
+    const nodeSvg = nodeNames.map((n) => {
+      const [cx, cy] = pos[n];
+      let fill = "#ffffff", stroke = "#94a3b8", text = "#334155", dash = "";
+      if (n === targetName) { fill = "#0f172a"; stroke = "#1d4ed8"; text = "#ffffff"; }
+      else if (keptSet.has(n)) { fill = "#eff6ff"; stroke = "#1d4ed8"; text = "#1e3a8a"; }
+      else if (prunedSet.has(n)) { fill = "#f8fafc"; stroke = "#cbd5e1"; text = "#94a3b8"; dash = 'stroke-dasharray="3 2"'; }
+      else if (files.includes(n)) { fill = "#ecfdf5"; stroke = "#6ee7b7"; text = "#047857"; }
+      return `<g>
+        <rect x="${cx - 58}" y="${cy - 18}" width="116" height="36" fill="${fill}" stroke="${stroke}" stroke-width="1.5" ${dash} />
+        <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="Consolas, monospace" font-size="11" font-weight="600" fill="${text}">${escapeHtml(n)}</text>
+      </g>`;
+    }).join("");
+
+    return `<div class="ast-graph-box">
+      <div class="ast-graph-head">
+        <span>1-Hop AST Dependency Slice ${targetName ? `(last target: ${escapeHtml(targetName)})` : ""}</span>
+        <span class="legend">
+          <span><i class="swatch" style="background:#0f172a;border-color:#1d4ed8;"></i>target</span>
+          <span><i class="swatch" style="background:#eff6ff;border-color:#1d4ed8;"></i>kept</span>
+          <span><i class="swatch" style="background:#f8fafc;border-style:dashed;"></i>pruned</span>
+        </span>
+      </div>
+      <svg viewBox="0 0 490 185" width="100%" height="165" style="display:block;background:#ffffff;border:1px solid #e2e8f0;">
+        ${edgeSvg}
+        ${nodeSvg}
+      </svg>
+    </div>`;
+  }
+
+  function renderViewer(s) {
+    const tab = stateUI.activeTab;
+    const canEdit = !stateUI.replayMode && s.status === "awaiting_approval";
+
+    if (tab === "prd") {
+      if (!s.prd_md) {
+        els.viewer.innerHTML = `<div class="empty-state">PRD.md has not been generated yet. Run "Generate Plan (CEO/CTO)".</div>`;
+        return;
+      }
+      if (canEdit) {
+        els.viewer.innerHTML = `
+          <div class="edit-bar">
+            <span>Human-in-the-loop Gate: Edit PRD.md before approving build.</span>
+            <button id="savePrdBtn" class="btn-compact btn-primary">Save PRD Edits</button>
+          </div>
+          <textarea id="prdEditor" class="code-editor">${escapeHtml(s.prd_md)}</textarea>`;
+        document.getElementById("savePrdBtn").addEventListener("click", () => savePlanEdit("prd_md", "prdEditor"));
+        return;
+      }
+      els.viewer.innerHTML = `<pre class="code-view">${escapeHtml(s.prd_md)}</pre>`;
+      return;
+    }
+
+    if (tab === "openapi") {
+      if (!s.openapi_schema) {
+        els.viewer.innerHTML = `<div class="empty-state">OpenAPI.json contract has not been locked yet.</div>`;
+        return;
+      }
+      if (canEdit) {
+        let jsonOk = true;
+        try { JSON.parse(s.openapi_schema); } catch (_) { jsonOk = false; }
+        els.viewer.innerHTML = `
+          <div class="edit-bar">
+            <span>Human Gate: Edit OpenAPI.json &nbsp;<strong id="jsonStatusBadge" style="color:${jsonOk ? "#047857" : "#b91c1c"};">${jsonOk ? "JSON: VALID" : "JSON: INVALID"}</strong></span>
+            <button id="saveApiBtn" class="btn-compact btn-primary">Save Contract Edits</button>
+          </div>
+          <textarea id="apiEditor" class="code-editor">${escapeHtml(s.openapi_schema)}</textarea>`;
+        const editorEl = document.getElementById("apiEditor");
+        const badgeEl = document.getElementById("jsonStatusBadge");
+        editorEl.addEventListener("input", () => {
+          try {
+            JSON.parse(editorEl.value);
+            badgeEl.textContent = "JSON: VALID";
+            badgeEl.style.color = "#047857";
+          } catch (_) {
+            badgeEl.textContent = "JSON: INVALID";
+            badgeEl.style.color = "#b91c1c";
+          }
+        });
+        document.getElementById("saveApiBtn").addEventListener("click", () => savePlanEdit("openapi_schema", "apiEditor"));
+        return;
+      }
+      els.viewer.innerHTML = `<pre class="code-view">${escapeHtml(s.openapi_schema)}</pre>`;
+      return;
+    }
+
+    if (tab === "ast") {
+      const svg = buildAstSvg(s);
+      const logs = s.ast_logs || [];
+      if (!logs.length) {
+        els.viewer.innerHTML = svg + `<div class="empty-state">No AST slicing logs yet. Logs appear during "Approve &amp; Build".</div>`;
+        return;
+      }
+      const html = logs.map((line) => {
+        let cls = "log-line";
+        if (line.includes("[KEEP]")) cls += " keep";
+        else if (line.includes("[PRUNE]")) cls += " prune";
+        else if (line.includes("[QA]")) cls += " qa";
+        else if (line.startsWith("[AST]")) cls += " summary";
+        return `<div class="${cls}">${escapeHtml(line)}</div>`;
+      }).join("");
+      els.viewer.innerHTML = svg + `<div class="log-list">${html}</div>`;
+      return;
+    }
+
+    if (tab === "diffs") {
+      const diffs = s.diffs || [];
+      if (!diffs.length) {
+        els.viewer.innerHTML = `<div class="empty-state">No QA self-healing diffs recorded. Try checking "Test QA Self-Heal" before building.</div>`;
+        return;
+      }
+      const html = diffs.map((block) => {
+        const lines = String(block).split("\n");
+        const header = lines.shift() || "QA Diff";
+        const body = lines.map((ln) => {
+          let cls = "diff-line";
+          if (ln.startsWith("+") && !ln.startsWith("+++")) cls += " add";
+          else if (ln.startsWith("-") && !ln.startsWith("---")) cls += " del";
+          else if (ln.startsWith("@@")) cls += " hunk";
+          return `<div class="${cls}">${escapeHtml(ln)}</div>`;
+        }).join("");
+        return `<div class="diff-card"><div class="diff-header">${escapeHtml(header)}</div><div class="diff-body">${body}</div></div>`;
+      }).join("");
+      els.viewer.innerHTML = html;
+      return;
+    }
+
+    if (tab === "metrics") {
+      const rows = s.agent_metrics || [];
+      if (!rows.length) {
+        els.viewer.innerHTML = `<div class="empty-state">No agent execution metrics yet. Run a plan or build to see model latency and token cost per role.</div>`;
+        return;
+      }
+      const totalTok = rows.reduce((a, r) => a + Number(r.tokens || 0), 0);
+      const totalSec = rows.reduce((a, r) => a + Number(r.duration_s || 0), 0).toFixed(2);
+      const tr = rows.map((r, idx) => `<tr>
+        <td>${idx + 1}</td>
+        <td>${escapeHtml(String(r.role || "").toUpperCase())}</td>
+        <td>${escapeHtml(r.model || "")}</td>
+        <td>${Number(r.duration_s || 0).toFixed(2)}s</td>
+        <td>${Number(r.tokens || 0).toLocaleString()}</td>
+        <td>${escapeHtml(r.status || "ok")}</td>
+      </tr>`).join("");
+      els.viewer.innerHTML = `
+        <div class="section-box" style="margin-bottom:10px;display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;">
+          <span>CALLS: <strong>${rows.length}</strong></span>
+          <span>TOTAL LATENCY: <strong>${totalSec}s</strong></span>
+          <span>TOTAL TOKENS: <strong>${totalTok.toLocaleString()}</strong></span>
+        </div>
+        <table class="data-table">
+          <thead><tr><th>#</th><th>Role</th><th>Model</th><th>Latency</th><th>Tokens</th><th>Status</th></tr></thead>
+          <tbody>${tr}</tbody>
+        </table>`;
+      return;
+    }
+
+    if (tab === "playbook") {
+      const entries = stateUI.playbookCache || [];
+      const header = `<div class="section-box" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:11px;">
+        <span>SAVED FIXES: <strong>${entries.length}</strong> &nbsp;|&nbsp; RUN MEMORY HITS: <strong>${Number(s.playbook_hits || 0)}</strong></span>
+        <button id="refreshPlaybookBtn" class="btn-compact">Refresh</button>
+      </div>`;
+      if (!entries.length) {
+        els.viewer.innerHTML = header + `<div class="empty-state">workspace/playbook.json is empty. Run a build with "Test QA Self-Heal" to record a fix.</div>`;
+      } else {
+        const cards = entries.slice().reverse().map((e) => `<div class="playbook-card">
+          <div class="playbook-time">${escapeHtml(e.timestamp || "")}</div>
+          <div class="playbook-err">${escapeHtml(e.error_snippet || "")}</div>
+          <div class="playbook-fix">FIX: ${escapeHtml(e.fix_note || "")}</div>
+        </div>`).join("");
+        els.viewer.innerHTML = header + cards;
+      }
+      document.getElementById("refreshPlaybookBtn")?.addEventListener("click", fetchPlaybook);
+      return;
+    }
+
+    if (tab === "files") {
+      const fileNames = Object.keys(s.files || {}).sort();
+      if (!fileNames.length) {
+        els.viewer.innerHTML = `<div class="empty-state">No generated files yet.</div>`;
+        return;
+      }
+      if (!stateUI.selectedFile || !fileNames.includes(stateUI.selectedFile)) {
+        stateUI.selectedFile = fileNames[0];
+      }
+      const strip = fileNames.map((fn) => {
+        const active = fn === stateUI.selectedFile ? " active" : "";
+        return `<button class="file-btn${active}" data-file="${escapeHtml(fn)}">${escapeHtml(fn)}</button>`;
+      }).join("");
+      const content = s.files[stateUI.selectedFile] || "";
+      els.viewer.innerHTML = `
+        <div class="file-strip" style="justify-content:space-between;align-items:center;">
+          <div style="display:flex;flex-wrap:wrap;gap:4px;">${strip}</div>
+          <button id="copyCodeBtn" class="btn-compact">Copy Code</button>
+        </div>
+        <pre class="code-view">${escapeHtml(content)}</pre>`;
+      els.viewer.querySelectorAll(".file-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          stateUI.selectedFile = btn.dataset.file;
+          renderViewer(currentViewState());
+        });
+      });
+      document.getElementById("copyCodeBtn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        try {
+          await navigator.clipboard.writeText(content);
+          btn.textContent = "Copied";
+          setTimeout(() => { btn.textContent = "Copy Code"; }, 1200);
+        } catch (_) {
+          btn.textContent = "Copy Failed";
+          setTimeout(() => { btn.textContent = "Copy Code"; }, 1200);
+        }
+      });
+    }
+  }
+
+  function render() {
+    const s = currentViewState();
+    const st = s.status || "idle";
+
+    if (stateUI.replayMode) {
+      els.modeBadge.textContent = "MODE: REPLAY";
+      els.modeBadge.className = "badge mode-replay";
+    } else if (stateUI.demoMode) {
+      els.modeBadge.textContent = "MODE: DEMO";
+      els.modeBadge.className = "badge mode-replay";
+    } else {
+      els.modeBadge.textContent = "MODE: LIVE";
+      els.modeBadge.className = "badge mode-live";
+    }
+    els.statusBadge.textContent = "STATUS: " + st.toUpperCase();
+    els.statusBadge.className = "badge status-" + st;
+
+    const busy = st === "planning" || st === "building" || st === "verifying";
+    if (busy && !stateUI.replayMode) startElapsedTimer();
+    else stopElapsedTimer();
+    els.planBtn.disabled = stateUI.replayMode || busy;
+    els.buildBtn.disabled = stateUI.replayMode || st !== "awaiting_approval";
+    els.killBtn.disabled = stateUI.replayMode;
+
+    updateOrgChart(s);
+
+    const used = Number(s.token_used || 0);
+    const ceiling = Math.max(1, Number(s.token_ceiling || 25000));
+    const usedPct = Math.min(100, Math.round((used / ceiling) * 100));
+    els.tokenMetric.textContent = `${used.toLocaleString()} / ${ceiling.toLocaleString()}`;
+    els.tokenBar.style.width = usedPct + "%";
+    els.tokenBar.className = "progress-fill" + (usedPct >= 90 ? " red" : usedPct >= 70 ? " amber" : "");
+
+    const saved = Math.max(0, Math.min(100, Number(s.tokens_saved_pct || 0)));
+    els.savedMetric.textContent = `${saved}%`;
+    els.savedBar.style.width = saved + "%";
+    els.retryMetric.textContent = `${Number(s.retry_count || 0)} / 3`;
+    els.hitsMetric.textContent = `${Number(s.playbook_hits || 0)}`;
+
+    const fcount = Object.keys(s.files || {}).length;
+    els.fileCountLabel.textContent = `${fcount} file${fcount === 1 ? "" : "s"}`;
+
+    // Judge Scorecard strip
+    els.scFiles.textContent = String(fcount);
+    els.scSaved.textContent = `${saved}%`;
+    els.scSaved.className = "score-val" + (saved >= 50 ? " ok" : "");
+    if (st === "done") {
+      els.scSec.textContent = "PASS (3/3)";
+      els.scSec.className = "score-val ok";
+    } else if (st === "verifying") {
+      els.scSec.textContent = "CHECKING";
+      els.scSec.className = "score-val warn";
+    } else if (st === "error" || st === "halted") {
+      els.scSec.textContent = st.toUpperCase();
+      els.scSec.className = "score-val err";
+    } else {
+      els.scSec.textContent = "IDLE";
+      els.scSec.className = "score-val";
+    }
+    const totalSec = (s.agent_metrics || []).reduce((a, r) => a + Number(r.duration_s || 0), 0);
+    const estUsd = (used / 1000) * 0.0001;
+    els.scCost.textContent = `${totalSec.toFixed(1)}s · $${estUsd.toFixed(4)}`;
+
+    if (s.error) {
+      els.errorBanner.textContent = s.error;
+      els.errorBanner.classList.add("visible");
+    } else {
+      els.errorBanner.textContent = "";
+      els.errorBanner.classList.remove("visible");
+    }
+
+    // Do not clobber active PRD/OpenAPI editor while typing
+    const activeEl = document.activeElement;
+    if (!(activeEl && (activeEl.id === "prdEditor" || activeEl.id === "apiEditor"))) {
+      renderViewer(s);
+    }
+
+    // Preview sync
+    if (stateUI.replayMode && stateUI.replaySteps.length > 0) {
+      const step = stateUI.replaySteps[stateUI.replayIndex];
+      els.replayBar.classList.add("visible");
+      els.replayToggleBtn.textContent = "Exit";
+      els.replayStepLabel.textContent = `${stateUI.replayIndex + 1}/${stateUI.replaySteps.length}: ${step.label}`;
+      els.replayPrevBtn.disabled = stateUI.replayIndex <= 0;
+      els.replayNextBtn.disabled = stateUI.replayIndex >= stateUI.replaySteps.length - 1;
+      els.replayPlayBtn.textContent = stateUI.replayTimer ? "Pause" : "Play";
+      const html = (step.state && step.state.files && step.state.files["index.html"]) || "";
+      els.previewFrame.srcdoc = html || `<!DOCTYPE html><html><body style="font-family:monospace;padding:24px;background:#f8fafc;color:#475569;"><strong>Replay Step ${stateUI.replayIndex + 1}</strong><p>${escapeHtml(step.label)}</p><p>index.html not generated at this step.</p></body></html>`;
+    } else {
+      els.replayBar.classList.remove("visible");
+      els.replayToggleBtn.textContent = "Replay";
+      if (els.previewFrame.hasAttribute("srcdoc")) {
+        els.previewFrame.removeAttribute("srcdoc");
+        reloadLivePreview();
+      } else {
+        const htmlSig = (s.files && s.files["index.html"]) ? String(s.files["index.html"].length) : "0";
+        if (htmlSig !== stateUI.lastHtmlSig && htmlSig !== "0") {
+          stateUI.lastHtmlSig = htmlSig;
+          reloadLivePreview();
+        }
+      }
+    }
+  }
+
+  function reloadLivePreview() {
+    els.previewFrame.removeAttribute("srcdoc");
+    els.previewFrame.src = "/api/preview?t=" + Date.now();
+  }
+
+  function connectSSE() {
+    if (stateUI.eventSource) {
+      try { stateUI.eventSource.close(); } catch (_) {}
+    }
+    try {
+      const es = new EventSource("/api/stream");
+      stateUI.eventSource = es;
+      es.onopen = () => {
+        els.sseBadge.textContent = "SSE: LIVE";
+        els.sseBadge.className = "badge status-done";
+      };
+      es.onmessage = (evt) => {
+        try {
+          const data = JSON.parse(evt.data);
+          stateUI.liveState = data;
+          if (!stateUI.replayMode) render();
+        } catch (_) {}
+      };
+      es.onerror = () => {
+        els.sseBadge.textContent = "SSE: RETRY";
+        els.sseBadge.className = "badge status-awaiting_approval";
+      };
+    } catch (_) {
+      els.sseBadge.textContent = "SSE: OFF";
+    }
+  }
+
+  async function fetchPlaybook() {
+    try {
+      const res = await fetch("/api/playbook");
+      if (res.ok) {
+        const data = await res.json();
+        stateUI.playbookCache = data.entries || [];
+        if (stateUI.activeTab === "playbook") renderViewer(currentViewState());
+      }
+    } catch (_) {}
+  }
+
+  async function fetchRuns() {
+    try {
+      const res = await fetch("/api/runs");
+      if (!res.ok) return;
+      const data = await res.json();
+      const runs = data.runs || [];
+      if (!runs.length) {
+        els.runsSelect.innerHTML = `<option value="">No saved runs yet</option>`;
+        els.loadRunBtn.disabled = true;
+        return;
+      }
+      els.runsSelect.innerHTML = runs.map((r) =>
+        `<option value="${escapeHtml(r.id)}">[${escapeHtml(r.status.toUpperCase())}] ${escapeHtml(r.goal || r.id)} (${r.tokens_saved_pct}% saved)</option>`
+      ).join("");
+      els.loadRunBtn.disabled = false;
+    } catch (_) {}
+  }
+
+  async function loadSelectedRun() {
+    const runId = els.runsSelect.value;
+    if (!runId) return;
+    stopReplayAutoPlay();
+    try {
+      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Failed to load saved run.");
+      const steps = Array.isArray(data.steps) && data.steps.length > 0
+        ? data.steps
+        : [{ label: "Completed Replay Trace", state: data }];
+      stateUI.replayMode = true;
+      stateUI.replaySteps = steps;
+      stateUI.replayIndex = steps.length - 1;
+      render();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  async function savePlanEdit(field, editorId) {
+    const val = document.getElementById(editorId)?.value ?? "";
+    const btnId = field === "prd_md" ? "savePrdBtn" : "saveApiBtn";
+    const btn = document.getElementById(btnId);
+    if (field === "openapi_schema") {
+      try {
+        JSON.parse(val);
+      } catch (e) {
+        const badgeEl = document.getElementById("jsonStatusBadge");
+        if (badgeEl) {
+          badgeEl.textContent = "JSON: INVALID";
+          badgeEl.style.color = "#b91c1c";
+        }
+        showToast("Fix JSON syntax errors before saving OpenAPI.json.", "err");
+        return;
+      }
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch("/api/plan/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [field]: val })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Failed to save edits.");
+      stateUI.liveState = data;
+      showToast(field === "prd_md" ? "Saved PRD.md edits." : "Saved OpenAPI.json edits.", "ok");
+      render();
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function refreshKeyStatus() {
+    try {
+      const res = await fetch("/api/config/status");
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (data.configured) {
+        els.keyBadge.textContent = `KEY: SET (${data.length})`;
+        els.keyBadge.className = "badge status-done";
+        return true;
+      }
+      els.keyBadge.textContent = "KEY: MISSING";
+      els.keyBadge.className = "badge status-awaiting_approval";
+      return false;
+    } catch (_) { return false; }
+  }
+
+  function openKeyModal(message = "") {
+    els.apiKeyMsg.textContent = message;
+    els.apiKeyInput.value = "";
+    els.keyModalBackdrop.classList.add("visible");
+    setTimeout(() => els.apiKeyInput.focus(), 50);
+  }
+  function closeKeyModal() {
+    els.keyModalBackdrop.classList.remove("visible");
+    els.apiKeyMsg.textContent = "";
+  }
+
+  async function saveApiKey() {
+    const api_key = els.apiKeyInput.value.trim();
+    if (api_key.length < 10) {
+      els.apiKeyMsg.textContent = "Enter a valid Gemini API key (at least 10 characters).";
+      return;
+    }
+    els.saveKeyBtn.disabled = true;
+    els.apiKeyMsg.textContent = "Saving...";
+    try {
+      const res = await fetch("/api/config/key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Failed to save key.");
+      closeKeyModal();
+      await refreshKeyStatus();
+    } catch (err) {
+      els.apiKeyMsg.textContent = err.message;
+    } finally {
+      els.saveKeyBtn.disabled = false;
+    }
+  }
+
+  async function handlePlan(forceDemo = false) {
+    if (!forceDemo) {
+      const hasKey = await refreshKeyStatus();
+      if (!hasKey) {
+        openKeyModal("No Gemini key found yet. Paste one below, or click 'Run Demo Mode (No Key)'.");
+        return;
+      }
+    }
+    stateUI.demoMode = Boolean(forceDemo);
+    const goal = els.goalInput.value.trim() || "Build a Student Attendance Tracker with present/absent toggles, live summary counts, and CSV export.";
+    els.goalInput.value = goal;
+    const token_ceiling = parseInt(els.ceilingInput.value, 10) || 25000;
+
+    stateUI.liveState = { ...stateUI.liveState, goal, token_ceiling, status: "planning", error: "" };
+    stateUI.activeTab = "prd";
+    updateTabButtons();
+    render();
+
+    try {
+      const res = await fetch("/api/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ goal, token_ceiling, demo_mode: Boolean(forceDemo) })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Plan request failed.");
+      stateUI.liveState = data;
+    } catch (err) {
+      stateUI.liveState.status = "error";
+      stateUI.liveState.error = err.message;
+    } finally {
+      render();
+    }
+  }
+
+  async function handleBuild() {
+    const inject_qa_bug = Boolean(els.injectBugChk.checked);
+    stateUI.liveState = { ...stateUI.liveState, status: "building", error: "" };
+    stateUI.activeTab = "ast";
+    updateTabButtons();
+    render();
+
+    try {
+      const res = await fetch("/api/build", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ inject_qa_bug })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Build request failed.");
+      stateUI.liveState = data;
+      reloadLivePreview();
+      fetchPlaybook();
+      fetchRuns();
+    } catch (err) {
+      stateUI.liveState.status = "error";
+      stateUI.liveState.error = err.message;
+    } finally {
+      render();
+    }
+  }
+
+  async function handleKill() {
+    try {
+      const res = await fetch("/api/kill", { method: "POST" });
+      if (res.ok) stateUI.liveState = await res.json();
+    } catch (_) {
+      stateUI.liveState.status = "halted";
+    } finally {
+      render();
+    }
+  }
+
+  function stopReplayAutoPlay() {
+    if (stateUI.replayTimer) {
+      clearInterval(stateUI.replayTimer);
+      stateUI.replayTimer = null;
+    }
+  }
+
+  async function handleReplayToggle() {
+    if (stateUI.replayMode) {
+      stopReplayAutoPlay();
+      stateUI.replayMode = false;
+      stateUI.replaySteps = [];
+      stateUI.replayIndex = 0;
+      render();
+      return;
+    }
+    try {
+      const res = await fetch("/api/replay");
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || "No saved replay trace found yet. Complete a build first.", "warn");
+        return;
+      }
+      const steps = Array.isArray(data.steps) && data.steps.length > 0
+        ? data.steps
+        : [{ label: "Completed Replay Trace", state: data }];
+      stateUI.replayMode = true;
+      stateUI.replaySteps = steps;
+      stateUI.replayIndex = 0;
+      render();
+    } catch (err) {
+      showToast("Failed to load replay trace: " + err.message, "err");
+    }
+  }
+
+  function toggleReplayPlay() {
+    if (stateUI.replayTimer) {
+      stopReplayAutoPlay();
+      render();
+      return;
+    }
+    if (stateUI.replayIndex >= stateUI.replaySteps.length - 1) stateUI.replayIndex = 0;
+    stateUI.replayTimer = setInterval(() => {
+      if (stateUI.replayIndex < stateUI.replaySteps.length - 1) {
+        stateUI.replayIndex += 1;
+        render();
+      } else {
+        stopReplayAutoPlay();
+        render();
+      }
+    }, 1200);
+    render();
+  }
+
+  function updateTabButtons() {
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tab === stateUI.activeTab);
+    });
+  }
+
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      stateUI.activeTab = btn.dataset.tab;
+      updateTabButtons();
+      if (stateUI.activeTab === "playbook") fetchPlaybook();
+      renderViewer(currentViewState());
+    });
+  });
+
+  els.openKeyBtn.addEventListener("click", () => openKeyModal(""));
+  els.cancelKeyBtn.addEventListener("click", closeKeyModal);
+  els.saveKeyBtn.addEventListener("click", saveApiKey);
+  els.runDemoFromModalBtn.addEventListener("click", () => { closeKeyModal(); handlePlan(true); });
+  els.apiKeyInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") saveApiKey();
+    if (e.key === "Escape") closeKeyModal();
+  });
+  els.goalInput.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !els.planBtn.disabled) {
+      e.preventDefault();
+      handlePlan(false);
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (els.keyModalBackdrop.classList.contains("visible")) {
+        closeKeyModal();
+      } else if (stateUI.expandedPreview) {
+        stateUI.expandedPreview = false;
+        els.zone3.classList.remove("expanded-overlay");
+        els.expandBtn.textContent = "Expand";
+        els.expandBtn.classList.remove("btn-active");
+      }
+    }
+  });
+  els.planBtn.addEventListener("click", () => handlePlan(false));
+  els.buildBtn.addEventListener("click", handleBuild);
+  els.killBtn.addEventListener("click", handleKill);
+  els.refreshPreviewBtn.addEventListener("click", () => { if (!stateUI.replayMode) reloadLivePreview(); });
+  els.replayToggleBtn.addEventListener("click", handleReplayToggle);
+  els.replayPlayBtn.addEventListener("click", toggleReplayPlay);
+  els.replayPrevBtn.addEventListener("click", () => {
+    stopReplayAutoPlay();
+    if (stateUI.replayIndex > 0) { stateUI.replayIndex -= 1; render(); }
+  });
+  els.replayNextBtn.addEventListener("click", () => {
+    stopReplayAutoPlay();
+    if (stateUI.replayIndex < stateUI.replaySteps.length - 1) { stateUI.replayIndex += 1; render(); }
+  });
+  els.viewportBtn.addEventListener("click", () => {
+    stateUI.mobilePreview = !stateUI.mobilePreview;
+    els.previewWrap.classList.toggle("mobile-mode", stateUI.mobilePreview);
+    els.viewportBtn.textContent = stateUI.mobilePreview ? "Desktop" : "Mobile";
+    els.viewportBtn.classList.toggle("btn-active", stateUI.mobilePreview);
+  });
+  els.expandBtn.addEventListener("click", () => {
+    stateUI.expandedPreview = !stateUI.expandedPreview;
+    els.zone3.classList.toggle("expanded-overlay", stateUI.expandedPreview);
+    els.expandBtn.textContent = stateUI.expandedPreview ? "Close" : "Expand";
+    els.expandBtn.classList.toggle("btn-active", stateUI.expandedPreview);
+  });
+  els.exportBtn.addEventListener("click", () => { window.location.href = "/api/export"; });
+  els.loadRunBtn.addEventListener("click", loadSelectedRun);
+  document.querySelectorAll(".preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (els.goalInput && !stateUI.replayMode) {
+        els.goalInput.value = btn.dataset.goal || "";
+        els.goalInput.focus();
+      }
+    });
+  });
+
+  (async function init() {
+    await refreshKeyStatus();
+    await fetchPlaybook();
+    await fetchRuns();
+    try {
+      const res = await fetch("/api/state");
+      if (res.ok) {
+        stateUI.liveState = await res.json();
+        if (stateUI.liveState.goal) els.goalInput.value = stateUI.liveState.goal;
+        if (stateUI.liveState.token_ceiling) els.ceilingInput.value = stateUI.liveState.token_ceiling;
+      }
+    } catch (_) {}
+    render();
+    connectSSE();
+  })();
+</script>
+</body>
+</html>
