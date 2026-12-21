@@ -33,6 +33,7 @@ from core.intelligence import build_intelligence_report, retrieve_similar_fixes
 from core.playbook import _atomic_write_text, load_playbook
 from core.router import _get_api_key
 from core.security import build_security_report, check_prompt_injection
+from core.storage import storage_backend_name
 from state import ForgeState, create_initial_state
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -369,9 +370,13 @@ def serve_index() -> HTMLResponse:
 
 
 @app.get("/health")
-def health() -> dict[str, bool]:
-    """Health check endpoint for Render / Railway / Fly.io."""
-    return {"ok": True}
+def health() -> dict[str, Any]:
+    """Health check endpoint with runtime storage & mode diagnostics."""
+    return {
+        "ok": True,
+        "public_mode": PUBLIC_MODE,
+        "storage": storage_backend_name(),
+    }
 
 
 @app.get("/manifest.json")
@@ -410,9 +415,19 @@ def api_config_status() -> dict[str, Any]:
     """Report whether GEMINI_API_KEY is configured without exposing the secret."""
     try:
         key = _get_api_key()
-        return {"configured": True, "length": len(key), "public_mode": PUBLIC_MODE}
+        return {
+            "configured": True,
+            "length": len(key),
+            "public_mode": PUBLIC_MODE,
+            "storage": storage_backend_name(),
+        }
     except RuntimeError:
-        return {"configured": False, "length": 0, "public_mode": PUBLIC_MODE}
+        return {
+            "configured": False,
+            "length": 0,
+            "public_mode": PUBLIC_MODE,
+            "storage": storage_backend_name(),
+        }
 
 
 @app.post("/api/config/key")

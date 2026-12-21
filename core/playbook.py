@@ -9,6 +9,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from core.storage import redis_get_json, redis_set_json
+
+_REDIS_PLAYBOOK_KEY = "forgemind:playbook:v1"
+
 WORKSPACE_DIR = (
     Path(tempfile.gettempdir()) / "forgemind_workspace"
     if os.getenv("VERCEL")
@@ -36,7 +40,10 @@ def _atomic_write_text(path: Path, content: str) -> None:
 
 
 def load_playbook() -> list[dict[str, Any]]:
-    """Load recorded fixes from workspace/playbook.json."""
+    """Load recorded fixes from Upstash Redis (if configured) or workspace/playbook.json."""
+    remote = redis_get_json(_REDIS_PLAYBOOK_KEY)
+    if isinstance(remote, list):
+        return remote
     if not PLAYBOOK_PATH.exists():
         return []
     try:
@@ -49,7 +56,7 @@ def load_playbook() -> list[dict[str, Any]]:
 
 
 def record_fix(error_snippet: str, fix_note: str) -> dict[str, Any]:
-    """Append a resolved error/fix entry to workspace/playbook.json atomically."""
+    """Append a resolved error/fix entry atomically (and sync to Upstash Redis if configured)."""
     entries = load_playbook()
 
     entry = {
@@ -59,5 +66,9 @@ def record_fix(error_snippet: str, fix_note: str) -> dict[str, Any]:
     }
     entries.append(entry)
 
-    _atomic_write_text(PLAYBOOK_PATH, json.dumps(entries, indent=2))
+    redis_set_json(_REDIS_PLAYBOOK_KEY, entries[-200:])
+    try:
+        _atomic_write_text(PLAYBOOK_PATH, json.dumps(entries, indent=2))
+    except OSError:
+        pass
     return entry
