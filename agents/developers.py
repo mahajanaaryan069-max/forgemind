@@ -58,6 +58,15 @@ _BUILD_PLAN: list[dict[str, object]] = [
             "clean typography, zero purple gradients, zero emojis, zero pill buttons."
         ),
     },
+    {
+        "filename": "test_smoke.py",
+        "deps": ["models.py"],
+        "instructions": (
+            "Generate a minimal, safe `test_smoke.py` using ONLY Python's built-in `unittest` module "
+            "and imports from `models`. Write 1-2 fast unit tests verifying core CRUD functions in `models.py`. "
+            "Do NOT import subprocess, socket, shutil, urllib, requests, httpx, ctypes, or os.system."
+        ),
+    },
 ]
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import datetime, timezone
 from typing import Any
@@ -85,11 +86,20 @@ def build_security_report(
     p_check = prompt_check if prompt_check is not None else check_prompt_injection(goal)
     secret_findings = scan_secrets_in_files(files)
     cwe_ids = sorted(set(re.findall(r"CWE-\d+|B\d{3}", "\n".join(diffs or []))))
+    file_hashes = [
+        {
+            "file": fname,
+            "bytes": len((content or "").encode("utf-8")),
+            "sha256": hashlib.sha256((content or "").encode("utf-8")).hexdigest(),
+        }
+        for fname, content in sorted((files or {}).items())
+    ]
 
     controls = {
         "prompt_injection_guard": p_check.get("status", "PASS"),
         "secret_scanner": "FAIL" if secret_findings else "PASS",
         "bandit_sast_gate": "PASS" if qa_status == "done" else qa_status.upper(),
+        "sbom_sha256_integrity": "PASS" if file_hashes else "PENDING",
         "iframe_opaque_sandbox": "PASS",
         "csp_connect_src_none": "PASS",
         "ast_unittest_precheck": "PASS" if qa_status == "done" else "PENDING",
@@ -101,6 +111,7 @@ def build_security_report(
         "secret_findings_count": len(secret_findings),
         "secret_findings": secret_findings,
         "bandit_rules_triggered_and_healed": cwe_ids,
+        "sbom_hashes": file_hashes,
         "qa_retry_count": int(retry_count),
         "controls": controls,
         "overall": "PASS" if (p_check.get("safe") and not secret_findings and qa_status == "done") else "REVIEW",

@@ -276,10 +276,14 @@ def pack_context_knapsack(
 
     selected.reverse()
     used_tokens = sum(i["cost_tokens"] for i in selected)
+    full_tokens = sum(max(1, (len((files or {}).get(i["file"], "")) + 3) // 4) for i in items)
+    savings_vs_full_pct = max(0, min(99, int(round(((full_tokens - used_tokens) / full_tokens) * 100)))) if full_tokens > 0 else 0
     return {
         "target_file": target_file,
         "budget_tokens": budget_tokens,
+        "full_tokens": full_tokens,
         "used_tokens": used_tokens,
+        "savings_vs_full_pct": savings_vs_full_pct,
         "total_value": dp[n][cap],
         "selected": selected,
         "dropped": sorted(dropped),

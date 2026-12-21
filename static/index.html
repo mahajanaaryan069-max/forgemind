@@ -774,10 +774,11 @@
         </label>
 
         <div class="btn-stack">
-          <button id="planBtn" class="btn-primary">Generate Plan (CEO/CTO)</button>
-          <button id="demoPlanBtn" type="button">Try Instant Demo (No Key)</button>
-          <button id="buildBtn" class="btn-approve" disabled>Approve &amp; Build</button>
-          <button id="killBtn" class="btn-kill">Kill-Switch</button>
+          <button id="planBtn" class="btn-primary" aria-label="Generate product plan using AI CEO and CTO">Generate Plan (CEO/CTO)</button>
+          <button id="demoPlanBtn" type="button" aria-label="Run instant simulated demo without API key">Try Instant Demo (No Key)</button>
+          <button id="buildBtn" class="btn-approve" disabled aria-label="Approve plan and build application">Approve &amp; Build</button>
+          <button id="killBtn" class="btn-kill" aria-label="Engage kill-switch and halt execution">Kill-Switch</button>
+          <div style="font-family:var(--mono);font-size:9.5px;color:var(--text-dim);text-align:center;margin-top:2px;">Ctrl+Enter to plan &middot; Esc to close overlays</div>
         </div>
 
         <div class="section-box">
@@ -1446,7 +1447,16 @@
       const covPct = Number(drift.coverage_pct || 0);
       const covBarClass = covPct === 100 ? "green" : covPct >= 60 ? "amber" : "red";
 
+      const sbomRows = (sec.sbom_hashes || []).map((h) => `<tr><td>${escapeHtml(h.file)}</td><td>${h.bytes}B</td><td style="font-size:10px;color:var(--text-muted);">${escapeHtml(String(h.sha256 || "").slice(0, 16))}...</td></tr>`).join("");
+      const fullTok = Number(knap.full_tokens || 0);
+      const packedTok = Number(knap.used_tokens || 0);
+      const packedPct = fullTok > 0 ? Math.min(100, Math.round((packedTok / fullTok) * 100)) : 0;
+      const knapSave = Number(knap.savings_vs_full_pct || 0);
+
       els.viewer.innerHTML = `
+        <div class="view-toolbar">
+          <button id="dlSecReportBtn" type="button" class="btn-compact btn-primary" aria-label="Download SECURITY_REPORT.json">Download SECURITY_REPORT.json</button>
+        </div>
         <div class="section-box" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;font-family:var(--mono);font-size:11px;">
           <div>
             <div class="score-label">ForgeMind Trust Index</div>
@@ -1470,19 +1480,37 @@
           <table class="data-table"><thead><tr><th>Control</th><th>Status</th></tr></thead><tbody>${controlRows}</tbody></table>
         </div>
         <div class="section-box">
-          <div class="section-title">Computational Intelligence · 0/1 Knapsack Context Packer</div>
-          <div style="font-family:var(--mono);font-size:11px;line-height:1.5;">
-            Target: <strong>${escapeHtml(knap.target_file || "n/a")}</strong> · Budget: <strong>${Number(knap.used_tokens || 0)} / ${Number(knap.budget_tokens || 350)} tokens</strong> · Info Value: <strong>${Number(knap.total_value || 0)}</strong><br/>
+          <div class="section-title">Computational Intelligence · 0/1 Knapsack Pareto Savings</div>
+          <div style="font-family:var(--mono);font-size:11px;line-height:1.5;margin-bottom:8px;">
+            <div class="metric-row"><span>Full Sibling Context</span><span>${fullTok} tokens (100%)</span></div>
+            <div class="progress-track"><div class="progress-fill amber" style="width:${fullTok > 0 ? 100 : 0}%;"></div></div>
+            <div class="metric-row"><span>Knapsack-Packed AST Slice</span><span>${packedTok} tokens (${packedPct}% · saved ${knapSave}%)</span></div>
+            <div class="progress-track"><div class="progress-fill green" style="width:${packedPct}%;"></div></div>
+            Target: <strong>${escapeHtml(knap.target_file || "n/a")}</strong> · Budget: <strong>${packedTok} / ${Number(knap.budget_tokens || 350)} tokens</strong> · Info Value: <strong>${Number(knap.total_value || 0)}</strong><br/>
             <span style="color:var(--blue);">Selected:</span> ${selKnap}<br/>
             <span style="color:var(--text-dim);">Dropped:</span> ${dropKnap}<br/>
             <span style="color:var(--amber);">Missing Spec Endpoints:</span> ${missingEps}
           </div>
         </div>
         <div class="section-box">
+          <div class="section-title">SBOM File Integrity (SHA-256)</div>
+          ${sbomRows ? `<table class="data-table"><thead><tr><th>File</th><th>Size</th><th>SHA-256 Prefix</th></tr></thead><tbody>${sbomRows}</tbody></table>` : `<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">No files hashed yet.</div>`}
+        </div>
+        <div class="section-box">
           <div class="section-title">ML Failure-Risk &amp; AST Complexity Predictor</div>
           ${compRows ? `<table class="data-table"><thead><tr><th>File</th><th>LOC</th><th>Cyclomatic</th><th>Funcs</th><th>Imports</th><th>Risk Score</th></tr></thead><tbody>${compRows}</tbody></table>` : `<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">No Python files generated yet.</div>`}
         </div>
         ${evalHtml}`;
+      document.getElementById("dlSecReportBtn")?.addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify({ trust_score: s.trust_score || 0, security: sec, intelligence: intel }, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "SECURITY_REPORT.json";
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast("Downloaded SECURITY_REPORT.json.", "ok");
+      });
       bindEvalButton();
       return;
     }
