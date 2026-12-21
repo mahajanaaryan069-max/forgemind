@@ -1886,7 +1886,14 @@
       const res = await fetch("/api/build", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ inject_qa_bug })
+        body: JSON.stringify({
+          inject_qa_bug,
+          goal: stateUI.liveState.goal || "",
+          prd_md: stateUI.liveState.prd_md || "",
+          openapi_schema: stateUI.liveState.openapi_schema || "",
+          token_ceiling: Number(stateUI.liveState.token_ceiling || 25000),
+          demo_mode: Boolean(stateUI.demoMode)
+        })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Build request failed.");

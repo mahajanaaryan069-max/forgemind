@@ -6,11 +6,13 @@ import asyncio
 import copy
 import io
 import json
+import logging
 import os
 import re
 import tempfile
 import threading
 import time
+import uuid
 import zipfile
 from collections import defaultdict, deque
 from datetime import datetime, timezone
@@ -52,6 +54,12 @@ PUBLIC_MODE = bool(os.getenv("VERCEL")) or os.getenv("FORGEMIND_PUBLIC_MODE", ""
 )
 
 app = FastAPI(title="ForgeMind: Autonomous AI Software Company", version="0.1.0")
+_req_logger = logging.getLogger("forgemind.http")
+if not _req_logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    _req_logger.addHandler(_handler)
+    _req_logger.setLevel(logging.INFO)
 
 _lock = threading.Lock()
 _kill_event = threading.Event()
@@ -96,8 +104,14 @@ def _require_localhost(request: Request) -> None:
 
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
-    """Attach baseline security headers and strict CSP on AI-generated preview HTML."""
+    """Attach security headers, X-Request-ID, timing header, and structured JSON access logs."""
+    req_id = (request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12])[:32]
+    t0 = time.perf_counter()
     response = await call_next(request)
+    duration_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+    response.headers["X-Request-ID"] = req_id
+    response.headers["X-Response-Time-Ms"] = str(duration_ms)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
@@ -106,6 +120,18 @@ async def security_headers_middleware(request: Request, call_next):
             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
             "img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; "
             "base-uri 'none'; frame-ancestors 'self';"
+        )
+    if request.url.path not in ("/api/stream", "/health", "/favicon.ico"):
+        _req_logger.info(
+            json.dumps(
+                {
+                    "req_id": req_id,
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status": response.status_code,
+                    "duration_ms": duration_ms,
+                }
+            )
         )
     return response
 
@@ -127,6 +153,11 @@ class PlanUpdateRequest(BaseModel):
 
 class BuildRequest(BaseModel):
     inject_qa_bug: bool = Field(default=False)
+    goal: str | None = None
+    prd_md: str | None = None
+    openapi_schema: str | None = None
+    token_ceiling: int | None = Field(default=None, ge=500, le=500000)
+    demo_mode: bool | None = None
 
 
 def _is_killed() -> bool:
@@ -563,12 +594,57 @@ def api_plan(req: PlanRequest, request: Request) -> dict[str, Any]:
             _job_running = False
 
 
+@app.post("/api/eval")
+def api_eval(request: Request) -> dict[str, Any]:
+    """Run an automated 3-goal evaluation benchmark without mutating active state."""
+    _enforce_rate_limit(request)
+    benchmark_goals = [
+        "Build a Student Attendance Tracker with present/absent toggles and CSV export.",
+        "Build a Roommate Expense Splitter with shared balances and CSV export.",
+        "Build a Pomodoro Study Timer with session log and CSV export.",
+    ]
+    results: list[dict[str, Any]] = []
+    t_total = time.perf_counter()
+
+    for goal in benchmark_goals:
+        t0 = time.perf_counter()
+        s = create_initial_state(goal=goal, token_ceiling=25000)
+        p_check = check_prompt_injection(goal)
+        s = run_demo_plan(s)
+        s = run_demo_build(s)
+        _attach_reports(s, prompt_check=p_check)
+        results.append(
+            {
+                "goal": goal,
+                "status": s.get("status"),
+                "duration_s": round(time.perf_counter() - t0, 2),
+                "ast_saved_pct": int(s.get("tokens_saved_pct", 0)),
+                "spec_coverage_pct": int(s.get("intelligence_report", {}).get("spec_drift", {}).get("coverage_pct", 0)),
+                "trust_score": int(s.get("trust_score", 0)),
+                "retries": int(s.get("retry_count", 0)),
+                "files_count": len(s.get("files") or {}),
+            }
+        )
+
+    n = max(1, len(results))
+    passed = sum(1 for r in results if r["status"] == "done")
+    return {
+        "benchmark_count": len(results),
+        "pass_rate_pct": int(round((passed / n) * 100)),
+        "avg_ast_saved_pct": round(sum(r["ast_saved_pct"] for r in results) / n, 1),
+        "avg_spec_coverage_pct": round(sum(r["spec_coverage_pct"] for r in results) / n, 1),
+        "avg_trust_score": round(sum(r["trust_score"] for r in results) / n, 1),
+        "total_duration_s": round(time.perf_counter() - t_total, 2),
+        "results": results,
+    }
+
+
 @app.post("/api/build")
 def api_build(request: Request, req: BuildRequest | None = None) -> dict[str, Any]:
-    """Run Developers -> QA (bounded <= 3 retries) and persist replay_trace.json."""
+    """Run Developers -> QA (bounded <= 3 retries) with stateless Vercel fallback."""
     _enforce_rate_limit(request)
     _hydrate_active_state_if_idle()
-    global _job_running
+    global _job_running, _active_demo_mode
     inject_bug = bool(req.inject_qa_bug) if req else False
     with _lock:
         if _job_running:
@@ -578,6 +654,35 @@ def api_build(request: Request, req: BuildRequest | None = None) -> dict[str, An
             )
         current = copy.deepcopy(_active_state)
         use_demo = _active_demo_mode
+
+        # Stateless serverless fallback: hydrate from client-provided approved plan if cold instance is idle
+        if (
+            current.get("status") != "awaiting_approval"
+            and req is not None
+            and req.openapi_schema
+            and req.prd_md
+            and req.goal
+        ):
+            p_check = check_prompt_injection(req.goal)
+            if not p_check["safe"]:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Security guardrail blocked goal (risk={p_check['risk_score']}/100).",
+                )
+            try:
+                json.loads(req.openapi_schema)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid OpenAPI.json: {exc.msg}") from exc
+            current = create_initial_state(
+                goal=req.goal.strip(),
+                token_ceiling=int(req.token_ceiling or 25000),
+            )
+            current["prd_md"] = req.prd_md
+            current["openapi_schema"] = req.openapi_schema
+            current["status"] = "awaiting_approval"
+            if req.demo_mode is not None:
+                use_demo = bool(req.demo_mode)
+                _active_demo_mode = use_demo
 
         if current.get("status") != "awaiting_approval":
             raise HTTPException(
