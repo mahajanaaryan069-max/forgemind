@@ -973,6 +973,8 @@
     playbookCache: [],
     pbQuery: "",
     pbSearchMatches: null,
+    evalResult: null,
+    evalRunning: false,
     mobilePreview: false,
     expandedPreview: false,
     lastHtmlSig: "",
@@ -1157,6 +1159,57 @@
     if (st === "verifying") setRoleIndicator(els.dotQa, els.stateQa, "active", "checking");
     else if (st === "done") setRoleIndicator(els.dotQa, els.stateQa, "done", "passed");
     else setRoleIndicator(els.dotQa, els.stateQa, "", "idle");
+  }
+
+  function renderEvalCardHtml() {
+    const ev = stateUI.evalResult;
+    const btnLabel = stateUI.evalRunning ? "Running 3x Eval..." : "Run Eval (3x)";
+    let body = `<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">Click <strong>Run Eval (3x)</strong> to benchmark 3 preset apps through AST slicing, SAST/Bandit, unittest, spec-drift, and Trust Index without affecting your active build.</div>`;
+    if (ev && Array.isArray(ev.results)) {
+      const rows = ev.results.map((r) => `<tr>
+        <td>${escapeHtml(r.goal.replace(/^Build a\s+/i, "").slice(0, 32))}</td>
+        <td style="font-weight:700;color:${r.status === "done" ? "var(--green)" : "var(--red)"};">${escapeHtml(String(r.status || "").toUpperCase())}</td>
+        <td>${r.ast_saved_pct}%</td>
+        <td>${r.spec_coverage_pct}%</td>
+        <td>${r.trust_score}</td>
+        <td>${Number(r.duration_s || 0).toFixed(2)}s</td>
+      </tr>`).join("");
+      body = `
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px;font-family:var(--mono);font-size:11px;">
+          <div><div class="score-label">Pass Rate</div><strong style="color:${ev.pass_rate_pct === 100 ? "var(--green)" : "var(--amber)"};">${ev.pass_rate_pct}%</strong></div>
+          <div><div class="score-label">Avg AST Saved</div><strong>${ev.avg_ast_saved_pct}%</strong></div>
+          <div><div class="score-label">Avg Trust</div><strong>${ev.avg_trust_score}/100</strong></div>
+          <div><div class="score-label">Total Time</div><strong>${ev.total_duration_s}s</strong></div>
+        </div>
+        <table class="data-table"><thead><tr><th>Benchmark App</th><th>Status</th><th>AST</th><th>Spec</th><th>Trust</th><th>Time</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+    return `<div class="section-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px;">
+        <div class="section-title" style="margin:0;">Automated Evaluation Benchmark (POST /api/eval)</div>
+        <button id="runEvalBtn" type="button" class="btn-compact btn-primary" ${stateUI.evalRunning ? "disabled" : ""}>${btnLabel}</button>
+      </div>
+      ${body}
+    </div>`;
+  }
+
+  function bindEvalButton() {
+    document.getElementById("runEvalBtn")?.addEventListener("click", async () => {
+      if (stateUI.evalRunning) return;
+      stateUI.evalRunning = true;
+      renderViewer(currentViewState());
+      try {
+        const res = await fetch("/api/eval", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Benchmark failed.");
+        stateUI.evalResult = data;
+        showToast(`Benchmark complete: ${data.pass_rate_pct}% pass rate, avg Trust ${data.avg_trust_score}/100.`, data.pass_rate_pct === 100 ? "ok" : "warn");
+      } catch (err) {
+        showToast("Eval error: " + err.message, "err");
+      } finally {
+        stateUI.evalRunning = false;
+        if (stateUI.activeTab === "intel") renderViewer(currentViewState());
+      }
+    });
   }
 
   function buildAstSvg(s) {
@@ -1363,8 +1416,10 @@
       const knap = intel.knapsack || {};
       const controls = sec.controls || {};
 
+      const evalHtml = renderEvalCardHtml();
       if (!Object.keys(sec).length && !Object.keys(intel).length) {
-        els.viewer.innerHTML = `<div class="empty-state">No intelligence or security report yet. Generate a plan or build to run prompt-injection screening, secret scan, AST complexity, spec-drift check, and 0/1 Knapsack context packing.</div>`;
+        els.viewer.innerHTML = evalHtml + `<div class="empty-state">No intelligence or security report yet. Generate a plan or build to run prompt-injection screening, secret scan, AST complexity, spec-drift check, and 0/1 Knapsack context packing.</div>`;
+        bindEvalButton();
         return;
       }
 
@@ -1426,7 +1481,9 @@
         <div class="section-box">
           <div class="section-title">ML Failure-Risk &amp; AST Complexity Predictor</div>
           ${compRows ? `<table class="data-table"><thead><tr><th>File</th><th>LOC</th><th>Cyclomatic</th><th>Funcs</th><th>Imports</th><th>Risk Score</th></tr></thead><tbody>${compRows}</tbody></table>` : `<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">No Python files generated yet.</div>`}
-        </div>`;
+        </div>
+        ${evalHtml}`;
+      bindEvalButton();
       return;
     }
 
