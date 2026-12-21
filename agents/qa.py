@@ -8,6 +8,7 @@ from typing import Callable
 
 from agents import strip_code_fences
 from core.ast_slicer import build_1hop_slice
+from core.intelligence import retrieve_similar_fixes
 from core.playbook import load_playbook, record_fix
 from core.router import generate_text
 from core.sandbox import run_sandbox_checks
@@ -69,15 +70,6 @@ def run_qa(state: ForgeState, kill_check: Callable[[], bool] | None = None) -> F
     retry_count = int(state.get("retry_count", 0))
 
     playbook_all = load_playbook()
-    playbook_recent = playbook_all[-3:]
-    playbook_hint = ""
-    if playbook_recent:
-        formatted = [
-            f"- Error: {item.get('error_snippet', '')[:160]} | Fix: {item.get('fix_note', '')[:160]}"
-            for item in playbook_recent
-        ]
-        playbook_hint = "Recent Local Playbook Fixes:\n" + "\n".join(formatted) + "\n\n"
-
     hits = int(state.get("playbook_hits", 0))
 
     while True:
@@ -114,15 +106,21 @@ def run_qa(state: ForgeState, kill_check: Callable[[], bool] | None = None) -> F
         broken_file = _identify_broken_file(err_text, files)
         old_code = files.get(broken_file, "")
 
-        # Track playbook memory hits when prior fixes match the current failure stage/file
-        if any(
-            stage.lower() in (e.get("error_snippet") or "").lower()
-            or broken_file.lower() in (e.get("error_snippet") or "").lower()
-            for e in playbook_all
-        ):
+        # ML: Retrieve most similar prior fixes via pure-stdlib TF-IDF cosine similarity
+        similar = retrieve_similar_fixes(f"{stage} {broken_file} {err_text}", playbook_all, top_k=3)
+        playbook_hint = ""
+        if similar:
             hits += 1
             state["playbook_hits"] = hits
-            ast_logs.append(f"[QA] Playbook memory hit #{hits} for [{stage}] {broken_file}")
+            top_sim = similar[0]["similarity"]
+            ast_logs.append(
+                f"[QA] TF-IDF Playbook hit #{hits} for [{stage}] {broken_file} (top similarity={top_sim:.2f})"
+            )
+            formatted = [
+                f"- (sim={item['similarity']:.2f}) Error: {item.get('error_snippet', '')[:160]} | Fix: {item.get('fix_note', '')[:160]}"
+                for item in similar
+            ]
+            playbook_hint = "Similar Past Playbook Fixes (TF-IDF ranked):\n" + "\n".join(formatted) + "\n\n"
 
         sliced_ctx, _saved_pct, log_lines = build_1hop_slice(broken_file, files)
         ast_logs.append(f"[QA] Repair attempt {retry_count}/{MAX_RETRIES} targeting {broken_file} ({stage})")

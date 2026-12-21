@@ -12,6 +12,9 @@ class ForgeState(TypedDict):
     diffs: list[str]
     agent_metrics: list[dict[str, Any]]
     playbook_hits: int
+    security_report: dict[str, Any]
+    intelligence_report: dict[str, Any]
+    trust_score: int
     token_used: int
     token_ceiling: int
     tokens_saved_pct: int
@@ -32,6 +35,9 @@ def create_initial_state(goal: str = "", token_ceiling: int = 25000) -> ForgeSta
         diffs=[],
         agent_metrics=[],
         playbook_hits=0,
+        security_report={},
+        intelligence_report={},
+        trust_score=0,
         token_used=0,
         token_ceiling=token_ceiling,
         tokens_saved_pct=0,

@@ -116,7 +116,10 @@ def generate_text(
         system_instruction=system_instruction,
     )
 
-    candidate_models = _PRIMARY_MODELS[role_key]
+    candidate_models = list(_PRIMARY_MODELS[role_key])
+    # Adaptive model escalation: on repeated QA failures (retry >= 2), try stronger reasoning first.
+    if role_key == "qa" and int(state.get("retry_count", 0)) >= 2:
+        candidate_models = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
     last_error: Exception | None = None
 
     for idx, model_name in enumerate(candidate_models):

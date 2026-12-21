@@ -27,8 +27,10 @@ from agents.cto import run_cto
 from agents.developers import run_developers
 from agents.qa import run_qa
 from core.demo_provider import run_demo_build, run_demo_plan
+from core.intelligence import build_intelligence_report, retrieve_similar_fixes
 from core.playbook import _atomic_write_text, load_playbook
 from core.router import _get_api_key
+from core.security import build_security_report, check_prompt_injection
 from state import ForgeState, create_initial_state
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -184,6 +186,31 @@ def _snapshot_state(label: str, state: ForgeState) -> None:
 def _slugify(text: str) -> str:
     slug = re.sub(r"[^a-zA-Z0-9]+", "-", (text or "run").lower()).strip("-")
     return (slug[:32] or "run")
+
+
+def _attach_reports(state: ForgeState, prompt_check: dict[str, Any] | None = None) -> ForgeState:
+    """Compute and attach security, ML complexity, spec drift, knapsack, and Trust Index."""
+    sec = build_security_report(
+        goal=state.get("goal", ""),
+        files=state.get("files") or {},
+        qa_status=state.get("status", "idle"),
+        retry_count=int(state.get("retry_count", 0)),
+        diffs=state.get("diffs") or [],
+        prompt_check=prompt_check,
+    )
+    intel = build_intelligence_report(
+        files=state.get("files") or {},
+        openapi_schema=state.get("openapi_schema", ""),
+        qa_status=state.get("status", "idle"),
+        retry_count=int(state.get("retry_count", 0)),
+        tokens_saved_pct=int(state.get("tokens_saved_pct", 0)),
+        secret_findings_count=int(sec.get("secret_findings_count", 0)),
+        prompt_risk_score=int(sec.get("prompt_check", {}).get("risk_score", 0)),
+    )
+    state["security_report"] = sec
+    state["intelligence_report"] = intel
+    state["trust_score"] = int(intel.get("trust", {}).get("score", 0))
+    return state
 
 
 def _save_replay_trace(state: ForgeState) -> None:
@@ -389,10 +416,25 @@ def api_config_set_key(req: ApiKeyRequest, request: Request) -> dict[str, Any]:
 
 
 @app.get("/api/playbook")
-def api_playbook() -> dict[str, Any]:
-    """Return all locally persisted QA self-healing fixes from workspace/playbook.json."""
+def api_playbook(q: str = "") -> dict[str, Any]:
+    """Return locally persisted QA fixes; if ?q= is provided, rank by TF-IDF cosine similarity."""
     entries = load_playbook()
+    if q and q.strip():
+        matches = retrieve_similar_fixes(q.strip(), entries, top_k=5)
+        return {"count": len(entries), "query": q.strip(), "matches": matches, "entries": entries}
     return {"count": len(entries), "entries": entries}
+
+
+@app.get("/api/report")
+def api_report() -> dict[str, Any]:
+    """Return computed cybersecurity, ML complexity, spec drift, knapsack, and Trust Index."""
+    _hydrate_active_state_if_idle()
+    with _lock:
+        return {
+            "trust_score": int(_active_state.get("trust_score", 0)),
+            "security_report": copy.deepcopy(_active_state.get("security_report") or {}),
+            "intelligence_report": copy.deepcopy(_active_state.get("intelligence_report") or {}),
+        }
 
 
 @app.get("/api/stream")
@@ -444,6 +486,7 @@ def api_plan_update(req: PlanUpdateRequest) -> dict[str, Any]:
             _active_state["prd_md"] = req.prd_md
         if req.openapi_schema is not None:
             _active_state["openapi_schema"] = req.openapi_schema
+        _attach_reports(_active_state)
         snapshot = copy.deepcopy(_active_state)
     _snapshot_state("Human edited PRD.md / OpenAPI.json contract", snapshot)
     return snapshot
@@ -463,6 +506,13 @@ def api_plan(req: PlanRequest, request: Request) -> dict[str, Any]:
     _enforce_rate_limit(request)
     global _active_state, _trace_snapshots, _active_demo_mode, _job_running
 
+    prompt_check = check_prompt_injection(req.goal)
+    if not prompt_check["safe"]:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Security guardrail blocked goal (risk={prompt_check['risk_score']}/100): {', '.join(prompt_check['flags'])}",
+        )
+
     with _lock:
         if _job_running:
             raise HTTPException(
@@ -475,6 +525,7 @@ def api_plan(req: PlanRequest, request: Request) -> dict[str, Any]:
 
     initial = create_initial_state(goal=req.goal.strip(), token_ceiling=int(req.token_ceiling))
     initial["status"] = "planning"
+    initial["security_report"] = {"prompt_check": prompt_check}
     with _lock:
         _active_state = copy.deepcopy(initial)
         _active_demo_mode = bool(req.demo_mode)
@@ -490,6 +541,7 @@ def api_plan(req: PlanRequest, request: Request) -> dict[str, Any]:
             _snapshot_state("Demo CEO/CTO locked PRD.md and OpenAPI.json", result)
         else:
             result = _plan_graph.invoke(initial)
+        _attach_reports(result, prompt_check=prompt_check)
         _sync_state(result)
         return copy.deepcopy(_active_state)
     except RuntimeError as exc:
@@ -575,6 +627,7 @@ def api_build(request: Request, req: BuildRequest | None = None) -> dict[str, An
                 result = current
             else:
                 result = _build_graph.invoke(current)
+        _attach_reports(result)
         _sync_state(result)
         if result.get("status") in ("done", "error", "halted"):
             _save_replay_trace(result)
@@ -754,9 +807,15 @@ def api_export() -> Response:
         tokens_used = int(_active_state.get("token_used", 0))
         saved_pct = int(_active_state.get("tokens_saved_pct", 0))
         retries = int(_active_state.get("retry_count", 0))
+        sec_report = copy.deepcopy(_active_state.get("security_report") or {})
+        intel_report = copy.deepcopy(_active_state.get("intelligence_report") or {})
+        trust_score = int(_active_state.get("trust_score", 0))
 
     if not prd_md and not openapi_schema and not files:
         raise HTTPException(status_code=400, detail="Nothing to export yet. Generate a plan or build first.")
+
+    if not sec_report:
+        sec_report = build_security_report(goal, files, status, retries, [])
 
     generated_list = "\n".join(f"- `{name}`" for name in sorted(files.keys())) or "- (none)"
     bundle_readme = (
@@ -764,6 +823,7 @@ def api_export() -> Response:
         f"**Goal:** {goal}\n\n"
         "## Build Summary\n"
         f"- **QA Status:** `{status}` (`py_compile` + `bandit` + `unittest`)\n"
+        f"- **ForgeMind Trust Index:** `{trust_score} / 100`\n"
         f"- **AST Context Saved:** `{saved_pct}%`\n"
         f"- **Tokens Used:** `{tokens_used}`\n"
         f"- **QA Self-Heal Retries:** `{retries} / 3`\n\n"
@@ -771,6 +831,7 @@ def api_export() -> Response:
         f"{generated_list}\n"
         "- `PRD.md`\n"
         "- `OpenAPI.json`\n"
+        "- `SECURITY_REPORT.json`\n"
         "- `requirements.txt`\n\n"
         "## Quick Run\n"
         "1. Open `index.html` directly in your browser for the standalone UI preview.\n"
@@ -781,6 +842,10 @@ def api_export() -> Response:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("README.md", bundle_readme)
+        zf.writestr(
+            "SECURITY_REPORT.json",
+            json.dumps({"trust_score": trust_score, "security": sec_report, "intelligence": intel_report}, indent=2),
+        )
         if "requirements.txt" not in files:
             zf.writestr("requirements.txt", bundle_reqs)
         if prd_md:

@@ -305,7 +305,7 @@
 
   .scorecard {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     border-bottom: 1px solid var(--border);
     background: var(--bg);
     flex-shrink: 0;
@@ -797,6 +797,10 @@
           <div id="scSaved" class="score-val">0%</div>
         </div>
         <div class="score-cell">
+          <div class="score-label">Trust Index</div>
+          <div id="scTrust" class="score-val">--</div>
+        </div>
+        <div class="score-cell">
           <div class="score-label">Security &amp; QA</div>
           <div id="scSec" class="score-val">IDLE</div>
         </div>
@@ -810,6 +814,7 @@
         <button class="tab" data-tab="openapi">OpenAPI.json</button>
         <button class="tab" data-tab="ast">AST Graph</button>
         <button class="tab" data-tab="diffs">QA Diffs</button>
+        <button class="tab" data-tab="intel">Intel &amp; Sec</button>
         <button class="tab" data-tab="metrics">Metrics</button>
         <button class="tab" data-tab="playbook">Playbook</button>
         <button class="tab" data-tab="files">Files</button>
@@ -879,6 +884,9 @@
       diffs: [],
       agent_metrics: [],
       playbook_hits: 0,
+      security_report: {},
+      intelligence_report: {},
+      trust_score: 0,
       token_used: 0,
       token_ceiling: 25000,
       tokens_saved_pct: 0,
@@ -896,6 +904,8 @@
     replayIndex: 0,
     replayTimer: null,
     playbookCache: [],
+    pbQuery: "",
+    pbSearchMatches: null,
     mobilePreview: false,
     expandedPreview: false,
     lastHtmlSig: "",
@@ -941,6 +951,7 @@
     hitsMetric: document.getElementById("hitsMetric"),
     scFiles: document.getElementById("scFiles"),
     scSaved: document.getElementById("scSaved"),
+    scTrust: document.getElementById("scTrust"),
     scSec: document.getElementById("scSec"),
     scCost: document.getElementById("scCost"),
     runsSelect: document.getElementById("runsSelect"),
@@ -1242,6 +1253,64 @@
       return;
     }
 
+    if (tab === "intel") {
+      const sec = s.security_report || {};
+      const intel = s.intelligence_report || {};
+      const pCheck = sec.prompt_check || {};
+      const trust = intel.trust || { score: s.trust_score || 0, grade: "--", avg_file_risk: 0 };
+      const drift = intel.spec_drift || {};
+      const comp = intel.complexity || [];
+      const knap = intel.knapsack || {};
+      const controls = sec.controls || {};
+
+      if (!Object.keys(sec).length && !Object.keys(intel).length) {
+        els.viewer.innerHTML = `<div class="empty-state">No intelligence or security report yet. Generate a plan or build to run prompt-injection screening, secret scan, AST complexity, spec-drift check, and 0/1 Knapsack context packing.</div>`;
+        return;
+      }
+
+      const controlRows = Object.entries(controls).map(([k, v]) => {
+        const cls = v === "PASS" ? "color:var(--green);" : (v === "FAIL" || v === "BLOCKED" ? "color:var(--red);" : "color:var(--amber);");
+        return `<tr><td>${escapeHtml(k)}</td><td style="font-weight:700;${cls}">${escapeHtml(v)}</td></tr>`;
+      }).join("");
+
+      const compRows = comp.map((c) => {
+        const cls = c.risk_level === "HIGH" ? "color:var(--red);" : (c.risk_level === "MEDIUM" ? "color:var(--amber);" : "color:var(--green);");
+        return `<tr><td>${escapeHtml(c.file)}</td><td>${c.loc}</td><td>${c.complexity}</td><td>${c.functions}</td><td>${c.imports}</td><td style="font-weight:700;${cls}">${c.risk_score} (${c.risk_level})</td></tr>`;
+      }).join("");
+
+      const selKnap = (knap.selected || []).map((i) => `${escapeHtml(i.file)} (${i.cost_tokens}t, val=${i.value})`).join(", ") || "none";
+      const dropKnap = (knap.dropped || []).map((f) => escapeHtml(f)).join(", ") || "none";
+      const missingEps = (drift.missing || []).map((e) => escapeHtml(e)).join(", ") || "none";
+      const banditRules = (sec.bandit_rules_triggered_and_healed || []).join(", ") || "none";
+      const secretList = (sec.secret_findings || []).map((f) => `${escapeHtml(f.file)}:${f.line} (${escapeHtml(f.type)})`).join("; ") || "0 leaked secrets detected";
+
+      els.viewer.innerHTML = `
+        <div class="section-box" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-family:var(--mono);font-size:11px;">
+          <div><div class="score-label">ForgeMind Trust Index</div><div style="font-size:16px;font-weight:700;color:${trust.score >= 74 ? "var(--green)" : "var(--amber)"};">${trust.score} / 100 (${escapeHtml(trust.grade)})</div></div>
+          <div><div class="score-label">Prompt-Injection Risk</div><div style="font-size:14px;font-weight:700;color:${pCheck.safe === false ? "var(--red)" : "var(--green)"};">${Number(pCheck.risk_score || 0)} / 100 (${escapeHtml(pCheck.status || "PASS")})</div></div>
+          <div><div class="score-label">OpenAPI Spec Coverage</div><div style="font-size:14px;font-weight:700;color:${Number(drift.coverage_pct || 0) === 100 ? "var(--green)" : "var(--amber)"};">${Number(drift.coverage_pct || 0)}% (${Number(drift.matched?.length || 0)}/${Number(drift.spec_count || 0)})</div></div>
+        </div>
+        <div class="section-box">
+          <div class="section-title">Cybersecurity Controls &amp; Scans</div>
+          <div style="font-family:var(--mono);font-size:11px;margin-bottom:6px;color:var(--text-muted);">Secrets: <strong>${secretList}</strong> &nbsp;|&nbsp; Healed rules: <strong>${escapeHtml(banditRules)}</strong></div>
+          <table class="data-table"><thead><tr><th>Control</th><th>Status</th></tr></thead><tbody>${controlRows}</tbody></table>
+        </div>
+        <div class="section-box">
+          <div class="section-title">Computational Intelligence · 0/1 Knapsack Context Packer</div>
+          <div style="font-family:var(--mono);font-size:11px;line-height:1.5;">
+            Target: <strong>${escapeHtml(knap.target_file || "n/a")}</strong> · Budget: <strong>${Number(knap.used_tokens || 0)} / ${Number(knap.budget_tokens || 350)} tokens</strong> · Info Value: <strong>${Number(knap.total_value || 0)}</strong><br/>
+            <span style="color:var(--blue);">Selected:</span> ${selKnap}<br/>
+            <span style="color:var(--text-dim);">Dropped:</span> ${dropKnap}<br/>
+            <span style="color:var(--amber);">Missing Spec Endpoints:</span> ${missingEps}
+          </div>
+        </div>
+        <div class="section-box">
+          <div class="section-title">ML Failure-Risk &amp; AST Complexity Predictor</div>
+          ${compRows ? `<table class="data-table"><thead><tr><th>File</th><th>LOC</th><th>Cyclomatic</th><th>Funcs</th><th>Imports</th><th>Risk Score</th></tr></thead><tbody>${compRows}</tbody></table>` : `<div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">No Python files generated yet.</div>`}
+        </div>`;
+      return;
+    }
+
     if (tab === "metrics") {
       const rows = s.agent_metrics || [];
       if (!rows.length) {
@@ -1273,21 +1342,45 @@
 
     if (tab === "playbook") {
       const entries = stateUI.playbookCache || [];
-      const header = `<div class="section-box" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:11px;">
-        <span>SAVED FIXES: <strong>${entries.length}</strong> &nbsp;|&nbsp; RUN MEMORY HITS: <strong>${Number(s.playbook_hits || 0)}</strong></span>
-        <button id="refreshPlaybookBtn" class="btn-compact">Refresh</button>
+      const header = `<div class="section-box" style="margin-bottom:10px;font-family:var(--mono);font-size:11px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span>SAVED FIXES: <strong>${entries.length}</strong> &nbsp;|&nbsp; TF-IDF MEMORY HITS: <strong>${Number(s.playbook_hits || 0)}</strong></span>
+          <button id="refreshPlaybookBtn" class="btn-compact">Refresh</button>
+        </div>
+        <div style="display:flex;gap:5px;">
+          <input id="pbSearchInput" type="text" placeholder="TF-IDF search (e.g., bandit eval routes.py)..." value="${escapeHtml(stateUI.pbQuery || "")}" style="flex:1;border:1px solid var(--border);padding:4px 6px;font-family:var(--mono);font-size:11px;border-radius:0;" />
+          <button id="pbSearchBtn" class="btn-compact btn-primary">Rank</button>
+          <button id="pbClearBtn" class="btn-compact">All</button>
+        </div>
       </div>`;
-      if (!entries.length) {
-        els.viewer.innerHTML = header + `<div class="empty-state">workspace/playbook.json is empty. Run a build with "Test QA Self-Heal" to record a fix.</div>`;
+      const list = stateUI.pbSearchMatches !== null ? stateUI.pbSearchMatches : entries.slice().reverse();
+      if (!list.length) {
+        els.viewer.innerHTML = header + `<div class="empty-state">${stateUI.pbSearchMatches !== null ? "No TF-IDF matches found for that query." : 'workspace/playbook.json is empty. Run a build with "Test QA Self-Heal" to record a fix.'}</div>`;
       } else {
-        const cards = entries.slice().reverse().map((e) => `<div class="playbook-card">
-          <div class="playbook-time">${escapeHtml(e.timestamp || "")}</div>
+        const cards = list.map((e) => `<div class="playbook-card">
+          <div class="playbook-time">${escapeHtml(e.timestamp || "")}${typeof e.similarity === "number" ? ` &nbsp;·&nbsp; <strong style="color:var(--blue);">TF-IDF similarity: ${(e.similarity * 100).toFixed(1)}%</strong>` : ""}</div>
           <div class="playbook-err">${escapeHtml(e.error_snippet || "")}</div>
           <div class="playbook-fix">FIX: ${escapeHtml(e.fix_note || "")}</div>
         </div>`).join("");
         els.viewer.innerHTML = header + cards;
       }
-      document.getElementById("refreshPlaybookBtn")?.addEventListener("click", fetchPlaybook);
+      document.getElementById("refreshPlaybookBtn")?.addEventListener("click", () => { stateUI.pbSearchMatches = null; stateUI.pbQuery = ""; fetchPlaybook(); });
+      document.getElementById("pbClearBtn")?.addEventListener("click", () => { stateUI.pbSearchMatches = null; stateUI.pbQuery = ""; renderViewer(currentViewState()); });
+      document.getElementById("pbSearchBtn")?.addEventListener("click", async () => {
+        const q = (document.getElementById("pbSearchInput")?.value || "").trim();
+        stateUI.pbQuery = q;
+        if (!q) { stateUI.pbSearchMatches = null; renderViewer(currentViewState()); return; }
+        try {
+          const res = await fetch(`/api/playbook?q=${encodeURIComponent(q)}`);
+          if (res.ok) {
+            const data = await res.json();
+            stateUI.pbSearchMatches = data.matches || [];
+            renderViewer(currentViewState());
+          }
+        } catch (err) {
+          showToast("Playbook search failed: " + err.message, "err");
+        }
+      });
       return;
     }
 
@@ -1378,6 +1471,15 @@
     els.scFiles.textContent = String(fcount);
     els.scSaved.textContent = `${saved}%`;
     els.scSaved.className = "score-val" + (saved >= 50 ? " ok" : "");
+    const tObj = (s.intelligence_report && s.intelligence_report.trust) || null;
+    const tScore = tObj ? Number(tObj.score || 0) : Number(s.trust_score || 0);
+    if (tScore > 0) {
+      els.scTrust.textContent = `${tScore}${tObj && tObj.grade ? ` (${tObj.grade})` : ""}`;
+      els.scTrust.className = "score-val " + (tScore >= 74 ? "ok" : tScore >= 58 ? "warn" : "err");
+    } else {
+      els.scTrust.textContent = "--";
+      els.scTrust.className = "score-val";
+    }
     if (st === "done") {
       els.scSec.textContent = "PASS (3/3)";
       els.scSec.className = "score-val ok";

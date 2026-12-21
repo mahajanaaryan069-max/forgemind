@@ -13,6 +13,7 @@ import time
 from typing import Callable
 
 from core.ast_slicer import build_1hop_slice
+from core.intelligence import retrieve_similar_fixes
 from core.playbook import load_playbook, record_fix
 from core.sandbox import run_sandbox_checks
 from state import ForgeState
@@ -555,9 +556,16 @@ if __name__ == "__main__":
     if not first_check["ok"]:
         state["retry_count"] = 1
         _charge_tokens(state, 310)
-        if any(first_check["stage"] in (e.get("error_snippet") or "").lower() for e in existing_playbook):
+        similar = retrieve_similar_fixes(
+            f"{first_check['stage']} routes.py {first_check['error']}",
+            existing_playbook,
+            top_k=3,
+        )
+        if similar:
             state["playbook_hits"] = int(state.get("playbook_hits", 0)) + 1
-            ast_logs.append(f"[QA] Playbook memory hit #{state['playbook_hits']} for [{first_check['stage']}] routes.py")
+            ast_logs.append(
+                f"[QA] TF-IDF Playbook hit #{state['playbook_hits']} for [{first_check['stage']}] routes.py (top similarity={similar[0]['similarity']:.2f})"
+            )
         _, _, qa_logs = build_1hop_slice("routes.py", files)
         ast_logs.append(f"[QA] Repair attempt 1/3 targeting routes.py ({first_check['stage']})")
         ast_logs.extend(qa_logs)
