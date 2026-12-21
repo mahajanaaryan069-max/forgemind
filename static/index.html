@@ -390,6 +390,7 @@
   .btn-primary { background: var(--blue); border-color: var(--blue); color: #ffffff; }
   .btn-primary:hover:not(:disabled) { background: #1e40af; border-color: #1e40af; }
   .btn-approve { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber); }
+  .btn-approve:not(:disabled) { border-left: 3px solid var(--amber); }
   .btn-approve:hover:not(:disabled) { background: #fef3c7; }
   .btn-kill { background: var(--red-bg); border-color: var(--red-border); color: var(--red); }
   .btn-kill:hover:not(:disabled) { background: #fee2e2; }
@@ -454,13 +455,15 @@
   /* Zone 2 */
   .tab-bar {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
     border-bottom: 1px solid var(--border);
     background: var(--bg);
     flex-shrink: 0;
   }
   .tab {
-    padding: 7px 10px;
+    padding: 8px 11px;
     font-family: var(--mono);
     font-size: 10.5px;
     font-weight: 600;
@@ -471,6 +474,8 @@
     cursor: pointer;
     text-transform: uppercase;
     letter-spacing: 0.04em;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .tab:hover { background: var(--surface-alt); color: var(--text); }
   .tab.active {
@@ -516,8 +521,8 @@
     background: var(--bg);
     color: var(--text);
     font-family: var(--mono);
-    font-size: 11.5px;
-    line-height: 1.5;
+    font-size: 12px;
+    line-height: 1.55;
     padding: 10px;
     resize: none;
     border-radius: 0;
@@ -528,10 +533,68 @@
   pre.code-view {
     margin: 0;
     font-family: var(--mono);
-    font-size: 11.5px;
-    line-height: 1.5;
+    font-size: 12px;
+    line-height: 1.55;
     white-space: pre-wrap;
     word-break: break-word;
+  }
+
+  .onboard-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .onboard-step {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    padding: 12px;
+  }
+  .onboard-num {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--blue);
+    letter-spacing: 0.06em;
+    margin-bottom: 5px;
+  }
+  .onboard-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+  .onboard-desc {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    line-height: 1.4;
+  }
+
+  .grade-chip {
+    display: inline-block;
+    min-width: 24px;
+    padding: 1px 6px;
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+  .grade-chip.ok { border-color: var(--green-border); background: var(--green-bg); color: var(--green); }
+  .grade-chip.warn { border-color: var(--amber-border); background: var(--amber-bg); color: var(--amber); }
+  .grade-chip.err { border-color: var(--red-border); background: var(--red-bg); color: var(--red); }
+
+  .score-cell.trust-ok { border-left: 3px solid var(--green); }
+  .score-cell.trust-warn { border-left: 3px solid var(--amber); }
+  .score-cell.trust-err { border-left: 3px solid var(--red); }
+
+  .view-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 8px;
   }
 
   /* SVG AST Graph */
@@ -555,7 +618,7 @@
   .legend span { display: inline-flex; align-items: center; gap: 4px; }
   .swatch { display: inline-block; width: 8px; height: 8px; border: 1px solid #94a3b8; }
 
-  .log-list { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); font-size: 11px; }
+  .log-list { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); font-size: 12px; }
   .log-line { padding: 5px 8px; border: 1px solid var(--border-light); background: var(--bg); white-space: pre-wrap; word-break: break-word; }
   .log-line.summary { background: var(--surface-alt); border-color: var(--border); font-weight: 600; }
   .log-line.keep { background: var(--blue-bg); border-left: 3px solid var(--blue); color: #1e3a8a; }
@@ -661,6 +724,10 @@
     .preview-wrap { min-height: 440px; }
     .scorecard { grid-template-columns: repeat(2, 1fr); }
     .score-cell { border-bottom: 1px solid var(--border-light); }
+    .onboard-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 700px) {
+    #sseBadge { display: none; }
   }
 </style>
 </head>
@@ -796,7 +863,7 @@
           <div class="score-label">AST Saved</div>
           <div id="scSaved" class="score-val">0%</div>
         </div>
-        <div class="score-cell">
+        <div class="score-cell" id="scTrustCell">
           <div class="score-label">Trust Index</div>
           <div id="scTrust" class="score-val">--</div>
         </div>
@@ -810,10 +877,10 @@
         </div>
       </div>
       <div class="tab-bar">
-        <button class="tab active" data-tab="prd">PRD.md</button>
-        <button class="tab" data-tab="openapi">OpenAPI.json</button>
-        <button class="tab" data-tab="ast">AST Graph</button>
-        <button class="tab" data-tab="diffs">QA Diffs</button>
+        <button class="tab active" data-tab="prd">PRD</button>
+        <button class="tab" data-tab="openapi">OpenAPI</button>
+        <button class="tab" data-tab="ast">AST</button>
+        <button class="tab" data-tab="diffs">Diffs</button>
         <button class="tab" data-tab="intel">Intel &amp; Sec</button>
         <button class="tab" data-tab="metrics">Metrics</button>
         <button class="tab" data-tab="playbook">Playbook</button>
@@ -951,6 +1018,7 @@
     hitsMetric: document.getElementById("hitsMetric"),
     scFiles: document.getElementById("scFiles"),
     scSaved: document.getElementById("scSaved"),
+    scTrustCell: document.getElementById("scTrustCell"),
     scTrust: document.getElementById("scTrust"),
     scSec: document.getElementById("scSec"),
     scCost: document.getElementById("scCost"),
@@ -997,6 +1065,18 @@
     setTimeout(() => {
       el.remove();
     }, 3400);
+  }
+
+  async function copyTextWithFeedback(btn, text, defaultLabel) {
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = "Copied";
+      showToast("Copied to clipboard.", "ok");
+    } catch (_) {
+      btn.textContent = "Copy Failed";
+      showToast("Clipboard unavailable.", "err");
+    }
+    setTimeout(() => { btn.textContent = defaultLabel; }, 1200);
   }
 
   function startElapsedTimer() {
@@ -1162,7 +1242,25 @@
 
     if (tab === "prd") {
       if (!s.prd_md) {
-        els.viewer.innerHTML = `<div class="empty-state">PRD.md has not been generated yet. Run "Generate Plan (CEO/CTO)".</div>`;
+        els.viewer.innerHTML = `
+          <div class="onboard-grid">
+            <div class="onboard-step">
+              <div class="onboard-num">STEP 01</div>
+              <div class="onboard-title">Goal &amp; Guardrail</div>
+              <div class="onboard-desc">Pick a preset or type a goal. Prompt-injection screening &amp; token ceiling run first.</div>
+            </div>
+            <div class="onboard-step">
+              <div class="onboard-num">STEP 02</div>
+              <div class="onboard-title">Edit &amp; Approve</div>
+              <div class="onboard-desc">Review or edit the generated PRD &amp; OpenAPI JSON contract before approving build.</div>
+            </div>
+            <div class="onboard-step">
+              <div class="onboard-num">STEP 03</div>
+              <div class="onboard-title">AST, QA &amp; Preview</div>
+              <div class="onboard-desc">1-hop AST slicing + Bandit &amp; unittest self-healing + Trust Index + ZIP export.</div>
+            </div>
+          </div>
+          <div class="empty-state">Click <strong>Try Instant Demo (No Key)</strong> or <strong>Generate Plan (CEO/CTO)</strong> in Zone 1 to begin.</div>`;
         return;
       }
       if (canEdit) {
@@ -1175,7 +1273,8 @@
         document.getElementById("savePrdBtn").addEventListener("click", () => savePlanEdit("prd_md", "prdEditor"));
         return;
       }
-      els.viewer.innerHTML = `<pre class="code-view">${escapeHtml(s.prd_md)}</pre>`;
+      els.viewer.innerHTML = `<div class="view-toolbar"><button id="copyPrdBtn" class="btn-compact">Copy PRD</button></div><pre class="code-view">${escapeHtml(s.prd_md)}</pre>`;
+      document.getElementById("copyPrdBtn")?.addEventListener("click", (e) => copyTextWithFeedback(e.currentTarget, s.prd_md, "Copy PRD"));
       return;
     }
 
@@ -1208,7 +1307,8 @@
         document.getElementById("saveApiBtn").addEventListener("click", () => savePlanEdit("openapi_schema", "apiEditor"));
         return;
       }
-      els.viewer.innerHTML = `<pre class="code-view">${escapeHtml(s.openapi_schema)}</pre>`;
+      els.viewer.innerHTML = `<div class="view-toolbar"><button id="copyApiBtn" class="btn-compact">Copy OpenAPI</button></div><pre class="code-view">${escapeHtml(s.openapi_schema)}</pre>`;
+      document.getElementById("copyApiBtn")?.addEventListener("click", (e) => copyTextWithFeedback(e.currentTarget, s.openapi_schema, "Copy OpenAPI"));
       return;
     }
 
@@ -1284,11 +1384,30 @@
       const banditRules = (sec.bandit_rules_triggered_and_healed || []).join(", ") || "none";
       const secretList = (sec.secret_findings || []).map((f) => `${escapeHtml(f.file)}:${f.line} (${escapeHtml(f.type)})`).join("; ") || "0 leaked secrets detected";
 
+      const tGradeClass = trust.score >= 74 ? "ok" : trust.score >= 58 ? "warn" : "err";
+      const tBarClass = trust.score >= 74 ? "green" : trust.score >= 58 ? "amber" : "red";
+      const pRisk = Number(pCheck.risk_score || 0);
+      const pBarClass = pRisk >= 50 ? "red" : pRisk > 0 ? "amber" : "green";
+      const covPct = Number(drift.coverage_pct || 0);
+      const covBarClass = covPct === 100 ? "green" : covPct >= 60 ? "amber" : "red";
+
       els.viewer.innerHTML = `
-        <div class="section-box" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-family:var(--mono);font-size:11px;">
-          <div><div class="score-label">ForgeMind Trust Index</div><div style="font-size:16px;font-weight:700;color:${trust.score >= 74 ? "var(--green)" : "var(--amber)"};">${trust.score} / 100 (${escapeHtml(trust.grade)})</div></div>
-          <div><div class="score-label">Prompt-Injection Risk</div><div style="font-size:14px;font-weight:700;color:${pCheck.safe === false ? "var(--red)" : "var(--green)"};">${Number(pCheck.risk_score || 0)} / 100 (${escapeHtml(pCheck.status || "PASS")})</div></div>
-          <div><div class="score-label">OpenAPI Spec Coverage</div><div style="font-size:14px;font-weight:700;color:${Number(drift.coverage_pct || 0) === 100 ? "var(--green)" : "var(--amber)"};">${Number(drift.coverage_pct || 0)}% (${Number(drift.matched?.length || 0)}/${Number(drift.spec_count || 0)})</div></div>
+        <div class="section-box" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;font-family:var(--mono);font-size:11px;">
+          <div>
+            <div class="score-label">ForgeMind Trust Index</div>
+            <div style="font-size:16px;font-weight:700;margin:2px 0 4px 0;">${trust.score}/100<span class="grade-chip ${tGradeClass}">${escapeHtml(trust.grade)}</span></div>
+            <div class="progress-track" style="margin:0;"><div class="progress-fill ${tBarClass}" style="width:${Math.max(0, Math.min(100, trust.score))}%;"></div></div>
+          </div>
+          <div>
+            <div class="score-label">Prompt-Injection Risk</div>
+            <div style="font-size:15px;font-weight:700;margin:2px 0 5px 0;color:${pCheck.safe === false ? "var(--red)" : "var(--green)"};">${pRisk}/100 · ${escapeHtml(pCheck.status || "PASS")}</div>
+            <div class="progress-track" style="margin:0;"><div class="progress-fill ${pBarClass}" style="width:${Math.max(4, Math.min(100, pRisk))}%;"></div></div>
+          </div>
+          <div>
+            <div class="score-label">OpenAPI Spec Coverage</div>
+            <div style="font-size:15px;font-weight:700;margin:2px 0 5px 0;color:${covPct === 100 ? "var(--green)" : "var(--amber)"};">${covPct}% (${Number(drift.matched?.length || 0)}/${Number(drift.spec_count || 0)})</div>
+            <div class="progress-track" style="margin:0;"><div class="progress-fill ${covBarClass}" style="width:${Math.max(0, Math.min(100, covPct))}%;"></div></div>
+          </div>
         </div>
         <div class="section-box">
           <div class="section-title">Cybersecurity Controls &amp; Scans</div>
@@ -1475,10 +1594,13 @@
     const tScore = tObj ? Number(tObj.score || 0) : Number(s.trust_score || 0);
     if (tScore > 0) {
       els.scTrust.textContent = `${tScore}${tObj && tObj.grade ? ` (${tObj.grade})` : ""}`;
-      els.scTrust.className = "score-val " + (tScore >= 74 ? "ok" : tScore >= 58 ? "warn" : "err");
+      const tCls = tScore >= 74 ? "ok" : tScore >= 58 ? "warn" : "err";
+      els.scTrust.className = "score-val " + tCls;
+      els.scTrustCell.className = "score-cell trust-" + tCls;
     } else {
       els.scTrust.textContent = "--";
       els.scTrust.className = "score-val";
+      els.scTrustCell.className = "score-cell";
     }
     if (st === "done") {
       els.scSec.textContent = "PASS (3/3)";
