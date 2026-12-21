@@ -1,8 +1,9 @@
-"""Windows-compatible isolated syntax, security, and unittest verification sandbox."""
+"""Windows- & serverless-compatible isolated syntax, security, and unittest sandbox."""
 
 from __future__ import annotations
 
 import ast
+import os
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,51 @@ _BLOCKED_TEST_MODULES = {
     "winreg",
 }
 _BLOCKED_TEST_ATTRS = {"system", "popen", "remove", "unlink", "rmdir", "rmtree", "execv", "execl"}
+
+
+def _subprocess_env(tmpdir: str) -> dict[str, str]:
+    """Build subprocess env preserving sys.path so Vercel serverless finds installed packages."""
+    env = os.environ.copy()
+    existing = env.get("PYTHONPATH", "")
+    parts = [tmpdir, *[p for p in sys.path if p]]
+    if existing:
+        parts.append(existing)
+    env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(parts))
+    return env
+
+
+def _ast_sast_scan(py_files: list[str], tmpdir: str) -> str:
+    """Pure-stdlib AST static security scanner used when bandit binary is unavailable on serverless."""
+    issues: list[str] = []
+    for fpath in py_files:
+        p = Path(fpath)
+        label = str(p).replace(tmpdir, "<sandbox>")
+        src = p.read_text(encoding="utf-8", errors="ignore")
+        try:
+            tree = ast.parse(src, filename=p.name)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                fn = node.func
+                if isinstance(fn, ast.Name):
+                    if fn.id == "eval":
+                        issues.append(f">> Issue: [B307:blacklist] Use of possibly insecure function - eval() (CWE-78) at {label}:{node.lineno}")
+                    elif fn.id == "exec":
+                        issues.append(f">> Issue: [B102:exec_used] Use of exec() detected (CWE-78) at {label}:{node.lineno}")
+                    elif fn.id == "__import__":
+                        issues.append(f">> Issue: [B307:blacklist] Dynamic __import__() detected at {label}:{node.lineno}")
+                elif isinstance(fn, ast.Attribute):
+                    if fn.attr == "system":
+                        issues.append(f">> Issue: [B605:start_process_with_a_shell] os.system() call (CWE-78) at {label}:{node.lineno}")
+                    elif fn.attr == "popen":
+                        issues.append(f">> Issue: [B605:start_process_with_a_shell] popen() call (CWE-78) at {label}:{node.lineno}")
+                    elif fn.attr in ("load", "loads") and isinstance(fn.value, ast.Name) and fn.value.id == "pickle":
+                        issues.append(f">> Issue: [B301:blacklist] Insecure pickle.{fn.attr}() (CWE-502) at {label}:{node.lineno}")
+                    for kw in node.keywords:
+                        if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                            issues.append(f">> Issue: [B602:subprocess_popen_with_shell_equals_true] shell=True detected (CWE-78) at {label}:{node.lineno}")
+    return "\n".join(issues)
 
 
 def _check_unittest_safety(test_paths: list[str]) -> str | None:
@@ -60,9 +106,9 @@ def _safe_target_path(root: Path, filename: str) -> Path:
 
 
 def run_sandbox_checks(files: dict[str, str], timeout_seconds: int = 10) -> dict[str, Any]:
-    """Write generated files to a temp directory and run py_compile + bandit + unittest.
+    """Write generated files to a temp directory and run py_compile + bandit/AST-SAST + unittest.
 
-    Uses only Windows-safe stdlib modules (no `resource` or `ulimit`).
+    Uses only cross-platform stdlib modules (no `resource` or `ulimit`).
     Returns {"ok": bool, "stage": "sandbox"|"bandit"|"unittest"|"passed", "error": str}.
     """
     if not files:
@@ -85,6 +131,8 @@ def run_sandbox_checks(files: dict[str, str], timeout_seconds: int = 10) -> dict
         if not py_files:
             return {"ok": False, "stage": "sandbox", "error": "No Python files found to compile."}
 
+        sub_env = _subprocess_env(tmpdir)
+
         # Step A: Syntax & bytecode compilation check via py_compile
         try:
             compile_proc = subprocess.run(
@@ -93,6 +141,7 @@ def run_sandbox_checks(files: dict[str, str], timeout_seconds: int = 10) -> dict
                 text=True,
                 timeout=timeout_seconds,
                 cwd=tmpdir,
+                env=sub_env,
                 check=False,
             )
         except subprocess.TimeoutExpired:
@@ -113,7 +162,7 @@ def run_sandbox_checks(files: dict[str, str], timeout_seconds: int = 10) -> dict
             err_text = err_text.replace(tmpdir, "<sandbox>")
             return {"ok": False, "stage": "sandbox", "error": err_text}
 
-        # Step B: Static security scan via bandit (-ll: medium/high severity, -q: quiet)
+        # Step B: Static security scan via bandit (-ll -q), with pure-AST SAST fallback on serverless
         try:
             bandit_proc = subprocess.run(
                 [sys.executable, "-m", "bandit", "-r", tmpdir, "-ll", "-q"],
@@ -121,25 +170,28 @@ def run_sandbox_checks(files: dict[str, str], timeout_seconds: int = 10) -> dict
                 text=True,
                 timeout=timeout_seconds,
                 cwd=tmpdir,
+                env=sub_env,
                 check=False,
             )
+            combined = (bandit_proc.stdout or "") + "\n" + (bandit_proc.stderr or "")
+            if bandit_proc.returncode != 0 and "no module named bandit" in combined.lower():
+                ast_issues = _ast_sast_scan(py_files, tmpdir)
+                if ast_issues:
+                    return {"ok": False, "stage": "bandit", "error": ast_issues}
+            elif bandit_proc.returncode != 0:
+                output = (bandit_proc.stdout or bandit_proc.stderr or "Bandit reported security issues.").strip()
+                output = output.replace(tmpdir, "<sandbox>")
+                return {"ok": False, "stage": "bandit", "error": output}
         except subprocess.TimeoutExpired:
             return {
                 "ok": False,
                 "stage": "bandit",
                 "error": f"Bandit scan timed out after {timeout_seconds}s.",
             }
-        except OSError as exc:
-            return {
-                "ok": False,
-                "stage": "bandit",
-                "error": f"Failed to execute bandit: {exc}",
-            }
-
-        if bandit_proc.returncode != 0:
-            output = (bandit_proc.stdout or bandit_proc.stderr or "Bandit reported security issues.").strip()
-            output = output.replace(tmpdir, "<sandbox>")
-            return {"ok": False, "stage": "bandit", "error": output}
+        except OSError:
+            ast_issues = _ast_sast_scan(py_files, tmpdir)
+            if ast_issues:
+                return {"ok": False, "stage": "bandit", "error": ast_issues}
 
         # Step C: Run unittest smoke tests if any test_*.py files are present
         if test_files:
@@ -153,6 +205,7 @@ def run_sandbox_checks(files: dict[str, str], timeout_seconds: int = 10) -> dict
                     text=True,
                     timeout=timeout_seconds,
                     cwd=tmpdir,
+                    env=sub_env,
                     check=False,
                 )
             except subprocess.TimeoutExpired:
